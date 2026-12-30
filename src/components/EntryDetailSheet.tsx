@@ -35,7 +35,7 @@ const imdbLogoGlob = import.meta.glob('/src/assets/imdb-logo.svg', {
   import: 'default',
 }) as Record<string, string>;
 
-const IMDB_LOGO_URL: string | undefined = Object.values(imdbLogoGlob)[0];
+export const IMDB_LOGO_URL: string | undefined = Object.values(imdbLogoGlob)[0];
 
 interface EntryDetailSheetProps {
   entry: Entry | null;
@@ -46,7 +46,7 @@ interface EntryDetailSheetProps {
   onRefreshDetails: (entry: Entry, manual: boolean) => Promise<boolean>;
 }
 
-function canFetchDetails(entry: Entry): boolean {
+export function canFetchDetails(entry: Entry): boolean {
   return Boolean(
     entry.needsRefresh ||
       entry.externalId.trim() ||
@@ -56,7 +56,7 @@ function canFetchDetails(entry: Entry): boolean {
   );
 }
 
-function isMissingRichFields(entry: Entry): boolean {
+export function isMissingRichFields(entry: Entry): boolean {
   if (entry.needsRefresh) return true;
   if (entry.type === 'book') {
     return (
@@ -79,7 +79,7 @@ function isMissingRichFields(entry: Entry): boolean {
   );
 }
 
-async function openExternalUrl(url: string): Promise<void> {
+export async function openExternalUrl(url: string): Promise<void> {
   if (Capacitor.isNativePlatform()) {
     try {
       await Browser.open({ url });
@@ -91,7 +91,7 @@ async function openExternalUrl(url: string): Promise<void> {
   window.open(url, '_blank', 'noopener,noreferrer');
 }
 
-function ExpandableText({ text }: { text: string }) {
+export function ExpandableText({ text }: { text: string }) {
   const [expanded, setExpanded] = useState(false);
   const isLong = text.length > 240;
 
@@ -117,7 +117,7 @@ function ExpandableText({ text }: { text: string }) {
   );
 }
 
-function InfoRow({
+export function InfoRow({
   label,
   children,
 }: {
@@ -134,7 +134,7 @@ function InfoRow({
   );
 }
 
-function ChipList({ items }: { items: string[] }) {
+export function ChipList({ items }: { items: string[] }) {
   return (
     <div className="flex flex-wrap justify-end gap-1.5">
       {items.map((item) => (
@@ -149,7 +149,7 @@ function ChipList({ items }: { items: string[] }) {
   );
 }
 
-function DetailSkeleton() {
+export function DetailSkeleton() {
   return (
     <div className="flex flex-col gap-3 rounded-2xl bg-surface-muted/45 p-3.5 dark:bg-surface-muted-dark/40">
       <div className="flex items-center gap-2 text-[12px] text-ink-muted dark:text-ink-muted-dark">

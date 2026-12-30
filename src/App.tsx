@@ -27,6 +27,7 @@ import { isLegacyBlockedPosterUrl } from './utils/format';
 import { getTypeLabel } from './utils/summary';
 import { BottomNav } from './components/BottomNav';
 import { EntryDetailSheet } from './components/EntryDetailSheet';
+import { MediaDetailPage } from './components/MediaDetailPage';
 import { Toast } from './components/Toast';
 import { RecordPage } from './pages/RecordPage';
 import { SettingsPage, type PosterFixProgress } from './pages/SettingsPage';
@@ -113,6 +114,7 @@ export default function App() {
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const recordCloseGuardRef = useRef<() => void>(() => setRecordOpen(false));
+  const mediaDetailCloseGuardRef = useRef<() => void>(() => setDetailEntryId(null));
   const bgAttemptedRef = useRef<Set<string>>(new Set());
 
   // Hide Capacitor splash screen once React has mounted
@@ -234,11 +236,19 @@ export default function App() {
     return entries.find((entry) => entry.id === detailEntryId) ?? null;
   }, [entries, detailEntryId]);
 
+  const activeBookDetail = activeDetailEntry?.type === 'book' ? activeDetailEntry : null;
+  const activeMediaDetail =
+    activeDetailEntry && activeDetailEntry.type !== 'book' ? activeDetailEntry : null;
+
   // Android hardware back button handling:
   // close sheet/page first -> go back from year detail -> return to "This year" -> exit
   useBackButton(() => {
     if (recordOpen) {
       recordCloseGuardRef.current();
+      return true;
+    }
+    if (activeMediaDetail !== null) {
+      mediaDetailCloseGuardRef.current();
       return true;
     }
     if (detailEntryId !== null) {
@@ -494,11 +504,13 @@ export default function App() {
         </main>
 
         {/* Bottom navigation bar */}
-        {!recordOpen && <BottomNav activeTab={activeTab} onChange={handleTabChange} />}
+        {!recordOpen && !activeMediaDetail && (
+          <BottomNav activeTab={activeTab} onChange={handleTabChange} />
+        )}
 
-        {/* Entry detail bottom sheet */}
+        {/* Book detail bottom sheet (unchanged layout) */}
         <EntryDetailSheet
-          entry={activeDetailEntry}
+          entry={activeBookDetail}
           isDark={isDark}
           onClose={() => setDetailEntryId(null)}
           onEdit={handleOpenEdit}
@@ -511,6 +523,27 @@ export default function App() {
             return ok;
           }}
         />
+
+        {/* Full-screen Movie / TV Series detail page */}
+        {activeMediaDetail && (
+          <MediaDetailPage
+            entry={activeMediaDetail}
+            isDark={isDark}
+            onClose={() => setDetailEntryId(null)}
+            onEdit={handleOpenEdit}
+            onDelete={(id) => void handleDeleteEntry(id)}
+            onRefreshDetails={async (entry, manual) => {
+              const ok = await handleRefreshEntryDetails(entry, manual);
+              if (manual) {
+                showToast(ok ? 'Details refreshed' : 'Could not refresh details');
+              }
+              return ok;
+            }}
+            registerCloseGuard={(guard) => {
+              mediaDetailCloseGuardRef.current = guard;
+            }}
+          />
+        )}
 
         {/* Full-screen Record / Edit page */}
         {recordOpen && (

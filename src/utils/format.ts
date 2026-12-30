@@ -298,6 +298,16 @@ export function normalizePosterUrl(url?: string): string | undefined {
 }
 
 /**
+ * If an OMDb poster URL uses _SX300, returns a higher-resolution _SX900 variant.
+ */
+export function getHighResOmdbPosterUrl(url?: string): string | undefined {
+  const normalized = normalizePosterUrl(url);
+  if (!normalized) return undefined;
+  if (!normalized.includes('_SX300')) return undefined;
+  return normalized.replace('_SX300', '_SX900');
+}
+
+/**
  * Collapses sorted season numbers into readable ranges:
  * [1, 2, 3] -> "Seasons 1–3"
  * [1, 2, 4, 5] -> "Seasons 1–2, 4–5"

@@ -28,6 +28,11 @@ export const CONFIG = {
   BACKGROUND_LIGHT: '#F7F5F0',
   BACKGROUND_DARK: '#141311',
 
+  // Full-screen movie/TV detail hero configuration
+  HERO_HEIGHT_RATIO: 0.6,
+  HERO_PARALLAX_STRENGTH: 0.35,
+  HERO_OVERLAP_RATIO: 0.35,
+
   // Desktop preview container width
   MAX_APP_WIDTH_PX: 480,
 

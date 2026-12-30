@@ -1,5 +1,12 @@
+import { useEffect, useState } from 'react';
 import { RotateCcw } from 'lucide-react';
 import type { Entry } from '../types';
+import {
+  buildPosterShadow,
+  extractDominantColor,
+  getPlaceholderPalette,
+} from '../utils/color';
+import { normalizePosterUrl } from '../utils/format';
 import { getRewatchableLabel } from '../utils/summary';
 import { PosterImage } from './PosterImage';
 import { StarRatingDisplay } from './StarRating';
@@ -29,6 +36,28 @@ function getTvSeasonBadge(entry: Entry): string | null {
 export function Tile({ entry, isDark, onSelect }: TileProps) {
   const redoLabel = getRewatchableLabel(entry.type, false);
   const seasonLabel = getTvSeasonBadge(entry);
+  const normalizedUrl = normalizePosterUrl(entry.posterUrl);
+  const [posterColor, setPosterColor] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    setPosterColor(null);
+    if (!normalizedUrl) return undefined;
+
+    void extractDominantColor(normalizedUrl).then((color) => {
+      if (active && color) {
+        setPosterColor(color);
+      }
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [normalizedUrl]);
+
+  const palette = getPlaceholderPalette(entry.title);
+  const shadowColor = posterColor ?? (isDark ? palette.darkBg : palette.lightBg);
+  const cardShadow = buildPosterShadow(shadowColor, isDark);
 
   return (
     <button
@@ -36,7 +65,10 @@ export function Tile({ entry, isDark, onSelect }: TileProps) {
       onClick={() => onSelect(entry)}
       className="group flex flex-col gap-2 text-left transition-transform duration-150 active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent dark:focus-visible:outline-accent-dark rounded-2xl"
     >
-      <div className="relative w-full overflow-hidden rounded-[18px] shadow-[0_2px_10px_rgba(31,29,26,0.08)] dark:shadow-[0_4px_14px_rgba(0,0,0,0.45)]">
+      <div
+        className="relative w-full overflow-hidden rounded-[18px] transition-shadow duration-300"
+        style={{ boxShadow: cardShadow }}
+      >
         <PosterImage
           title={entry.title}
           posterUrl={entry.posterUrl}
