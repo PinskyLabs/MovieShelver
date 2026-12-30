@@ -73,20 +73,6 @@ export default defineConfig(() => {
               },
             },
             {
-              urlPattern: /^https:\/\/covers\.openlibrary\.org\/.*/i,
-              handler: 'CacheFirst',
-              options: {
-                cacheName: 'openlibrary-covers-v2',
-                expiration: {
-                  maxEntries: 300,
-                  maxAgeSeconds: 60 * 60 * 24 * 60,
-                },
-                cacheableResponse: {
-                  statuses: [0, 200],
-                },
-              },
-            },
-            {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
               handler: 'CacheFirst',
               options: {

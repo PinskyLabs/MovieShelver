@@ -1,6 +1,11 @@
 import { CONFIG } from '../../config';
+import { getCachedBookCoverLookup, setCachedBookCoverLookup } from '../../db';
+import { buildCoverIdUrl, pickFirstIsbn, sanitizeIsbn } from '../../utils/bookCover';
 import { dedupeLanguages, normalizePosterUrl } from '../../utils/format';
 import { extractYear, fetchWithTimeout, type NormalizedMediaItem } from './types';
+
+export const OPEN_LIBRARY_SEARCH_FIELDS =
+  'key,title,author_name,first_publish_year,cover_i,cover_edition_key,isbn,language,number_of_pages_median';
 
 interface OpenLibraryDoc {
   key?: string;
@@ -8,6 +13,8 @@ interface OpenLibraryDoc {
   author_name?: string[];
   first_publish_year?: number;
   cover_i?: number;
+  cover_edition_key?: string;
+  isbn?: string[];
   number_of_pages_median?: number;
   language?: string[];
 }
@@ -26,6 +33,7 @@ interface OpenLibraryWork {
 }
 
 interface OpenLibraryEdition {
+  key?: string;
   number_of_pages?: number;
   publishers?: string[];
   isbn_13?: string[];
@@ -50,8 +58,7 @@ interface OpenLibraryAuthor {
 }
 
 export function buildOpenLibraryCoverUrl(coverId?: number): string | undefined {
-  if (!coverId || coverId <= 0) return undefined;
-  return `${CONFIG.OPEN_LIBRARY_COVER_URL}/${coverId}-M.jpg?default=false`;
+  return buildCoverIdUrl(coverId);
 }
 
 export function parseOpenLibraryWorkKey(externalId?: string): string | null {
@@ -68,6 +75,12 @@ export function parseOpenLibraryWorkKey(externalId?: string): string | null {
   return null;
 }
 
+function parseEditionKey(raw?: string): string | undefined {
+  if (!raw) return undefined;
+  const cleaned = raw.trim().replace(/^\/?books\//i, '');
+  return /^OL\d+M$/i.test(cleaned) ? cleaned : undefined;
+}
+
 function extractOpenLibraryDescription(
   raw?: string | { value?: string }
 ): string | undefined {
@@ -75,7 +88,6 @@ function extractOpenLibraryDescription(
   if (!text) return undefined;
   const cleaned = text.trim();
   if (!cleaned) return undefined;
-  // Strip trailing Open Library markdown separator blocks if present (e.g. "---\r\nContains:")
   return cleaned;
 }
 
@@ -86,7 +98,6 @@ function pickTopSubjects(subjects?: string[]): string[] | undefined {
   for (const raw of subjects) {
     const trimmed = raw.trim();
     if (!trimmed) continue;
-    // Skip overly long/cataloging-style subjects containing "--"
     if (trimmed.length > 42 || trimmed.includes('--')) continue;
     const key = trimmed.toLowerCase();
     if (seen.has(key)) continue;
@@ -108,10 +119,7 @@ export async function searchOpenLibraryBooks(
   const url = new URL(CONFIG.OPEN_LIBRARY_SEARCH_URL);
   url.searchParams.set('q', query);
   url.searchParams.set('limit', String(CONFIG.MAX_SUGGESTIONS));
-  url.searchParams.set(
-    'fields',
-    'key,title,author_name,first_publish_year,cover_i,number_of_pages_median,language'
-  );
+  url.searchParams.set('fields', OPEN_LIBRARY_SEARCH_FIELDS);
 
   const response = await fetchWithTimeout(
     url.toString(),
@@ -131,11 +139,18 @@ export async function searchOpenLibraryBooks(
       const authors = Array.isArray(doc.author_name)
         ? doc.author_name.map((a) => a.trim()).filter(Boolean)
         : undefined;
+      const coverId =
+        typeof doc.cover_i === 'number' && doc.cover_i > 0 ? Math.round(doc.cover_i) : undefined;
+      const coverEditionKey = parseEditionKey(doc.cover_edition_key);
+      const firstIsbn = pickFirstIsbn(doc.isbn);
 
       return {
         title: doc.title ?? 'Untitled',
         releaseYear: doc.first_publish_year ? String(doc.first_publish_year) : undefined,
-        posterUrl: buildOpenLibraryCoverUrl(doc.cover_i),
+        posterUrl: buildOpenLibraryCoverUrl(coverId),
+        coverId,
+        coverEditionKey,
+        isbn: firstIsbn,
         creator: authors && authors.length > 0 ? authors.join(', ') : undefined,
         authors: authors && authors.length > 0 ? authors : undefined,
         pageCount:
@@ -150,14 +165,207 @@ export async function searchOpenLibraryBooks(
     });
 }
 
+export interface BookCoverLookupResult {
+  coverId?: number;
+  coverEditionKey?: string;
+  isbn?: string;
+  olWorkKey?: string;
+  posterUrl?: string;
+  fromCache: boolean;
+}
+
+/**
+ * Looks up cover_i, cover_edition_key, and first ISBN for an existing book entry
+ * by olWorkKey (or by title + author when there is no key). Results are cached in
+ * IndexedDB so nothing is requested twice.
+ */
+export async function lookupOpenLibraryBookCover(
+  options: {
+    olWorkKey?: string;
+    title: string;
+    author?: string;
+    bypassCache?: boolean;
+  },
+  signal?: AbortSignal
+): Promise<BookCoverLookupResult | null> {
+  const cleanWorkKey = parseOpenLibraryWorkKey(options.olWorkKey) ?? undefined;
+  const cleanTitle = options.title.trim();
+  const cleanAuthor = options.author?.trim() ?? '';
+
+  if (!cleanWorkKey && !cleanTitle) return null;
+
+  const cacheKey = cleanWorkKey
+    ? `work:${cleanWorkKey.toLowerCase()}`
+    : `query:${cleanTitle.toLowerCase()}::${cleanAuthor.toLowerCase()}`;
+
+  if (!options.bypassCache) {
+    const cached = await getCachedBookCoverLookup(cacheKey);
+    if (cached) {
+      return {
+        coverId: cached.coverId,
+        coverEditionKey: cached.coverEditionKey,
+        isbn: cached.isbn,
+        olWorkKey: cached.olWorkKey,
+        posterUrl: cached.posterUrl,
+        fromCache: true,
+      };
+    }
+  }
+
+  let coverId: number | undefined;
+  let coverEditionKey: string | undefined;
+  let isbn: string | undefined;
+  let olWorkKey: string | undefined = cleanWorkKey;
+
+  const searchQuery = cleanWorkKey
+    ? `key:/works/${cleanWorkKey}`
+    : [cleanTitle, cleanAuthor].filter(Boolean).join(' ');
+
+  try {
+    const searchUrl = new URL(CONFIG.OPEN_LIBRARY_SEARCH_URL);
+    searchUrl.searchParams.set('q', searchQuery);
+    searchUrl.searchParams.set('limit', '1');
+    searchUrl.searchParams.set('fields', OPEN_LIBRARY_SEARCH_FIELDS);
+
+    const res = await fetchWithTimeout(
+      searchUrl.toString(),
+      { signal, headers: { Accept: 'application/json' } },
+      CONFIG.REQUEST_TIMEOUT_MS
+    );
+
+    if (res.ok) {
+      const data = (await res.json()) as OpenLibraryResponse;
+      const doc = data.docs?.[0];
+      if (doc) {
+        if (!olWorkKey && doc.key) {
+          olWorkKey = parseOpenLibraryWorkKey(doc.key) ?? undefined;
+        }
+        if (typeof doc.cover_i === 'number' && doc.cover_i > 0) {
+          coverId = Math.round(doc.cover_i);
+        }
+        coverEditionKey = parseEditionKey(doc.cover_edition_key);
+        isbn = pickFirstIsbn(doc.isbn);
+      }
+    }
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') throw err;
+  }
+
+  // Fallback to work endpoint when search doc did not return cover_i
+  if (olWorkKey && (!coverId || !coverEditionKey)) {
+    try {
+      const workRes = await fetchWithTimeout(
+        `${CONFIG.OPEN_LIBRARY_BASE_URL}/works/${olWorkKey}.json`,
+        { signal, headers: { Accept: 'application/json' } },
+        CONFIG.REQUEST_TIMEOUT_MS
+      );
+      if (workRes.ok) {
+        const work = (await workRes.json()) as OpenLibraryWork;
+        if (!coverId && Array.isArray(work.covers)) {
+          const validCover = work.covers.find((id) => typeof id === 'number' && id > 0);
+          if (validCover) coverId = Math.round(validCover);
+        }
+      }
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') throw err;
+    }
+  }
+
+  const posterUrl = buildOpenLibraryCoverUrl(coverId);
+
+  await setCachedBookCoverLookup({
+    cacheKey,
+    coverId,
+    coverEditionKey,
+    isbn,
+    olWorkKey,
+    posterUrl,
+  });
+
+  if (!coverId && !coverEditionKey && !isbn && !olWorkKey) {
+    return null;
+  }
+
+  return {
+    coverId,
+    coverEditionKey,
+    isbn,
+    olWorkKey,
+    posterUrl,
+    fromCache: false,
+  };
+}
+
+/**
+ * Lightweight page-count lookup for existing books with an olWorkKey:
+ * checks number_of_pages_median from search, falling back to the first
+ * edition with number_of_pages from /works/{key}/editions.json.
+ */
+export async function lookupOpenLibraryPageCount(
+  olWorkKey: string,
+  signal?: AbortSignal
+): Promise<number | null> {
+  const cleanKey = parseOpenLibraryWorkKey(olWorkKey);
+  if (!cleanKey) return null;
+
+  try {
+    const searchUrl = new URL(CONFIG.OPEN_LIBRARY_SEARCH_URL);
+    searchUrl.searchParams.set('q', `key:/works/${cleanKey}`);
+    searchUrl.searchParams.set('limit', '1');
+    searchUrl.searchParams.set('fields', 'number_of_pages_median');
+
+    const searchRes = await fetchWithTimeout(
+      searchUrl.toString(),
+      { signal, headers: { Accept: 'application/json' } },
+      CONFIG.REQUEST_TIMEOUT_MS
+    );
+    if (searchRes.ok) {
+      const data = (await searchRes.json()) as OpenLibraryResponse;
+      const median = data.docs?.[0]?.number_of_pages_median;
+      if (typeof median === 'number' && median > 0 && Number.isFinite(median)) {
+        return Math.round(median);
+      }
+    }
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') throw err;
+  }
+
+  try {
+    const editionsRes = await fetchWithTimeout(
+      `${CONFIG.OPEN_LIBRARY_BASE_URL}/works/${cleanKey}/editions.json?limit=20`,
+      { signal, headers: { Accept: 'application/json' } },
+      CONFIG.REQUEST_TIMEOUT_MS
+    );
+    if (editionsRes.ok) {
+      const editionsData = (await editionsRes.json()) as OpenLibraryEditionsResponse;
+      for (const edition of editionsData.entries ?? []) {
+        if (
+          typeof edition.number_of_pages === 'number' &&
+          edition.number_of_pages > 0 &&
+          Number.isFinite(edition.number_of_pages)
+        ) {
+          return Math.round(edition.number_of_pages);
+        }
+      }
+    }
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') throw err;
+  }
+
+  return null;
+}
+
 export async function getOpenLibraryBookDetails(
   externalId: string,
   fallbackTitle?: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  fallbackAuthor?: string
 ): Promise<NormalizedMediaItem | null> {
   let workKey = parseOpenLibraryWorkKey(externalId);
   let title = fallbackTitle?.trim() || 'Untitled';
   let posterUrl: string | undefined;
+  let coverId: number | undefined;
+  let coverEditionKey: string | undefined;
   let releaseYear: string | undefined;
   let authors: string[] | undefined;
   let pageCount: number | undefined;
@@ -169,17 +377,17 @@ export async function getOpenLibraryBookDetails(
   let olRating: number | undefined;
   let olRatingCount: number | undefined;
 
-  // Step 1: Search doc for median pages, languages, authors, cover, and workKey rescue
-  const searchQuery = workKey ? `key:/works/${workKey}` : fallbackTitle?.trim();
+  // Step 1: Search doc for median pages, languages, authors, cover_i, cover_edition_key, isbn, and workKey rescue
+  const searchQuery = workKey
+    ? `key:/works/${workKey}`
+    : [fallbackTitle?.trim(), fallbackAuthor?.trim()].filter(Boolean).join(' ');
+
   if (searchQuery) {
     try {
       const searchUrl = new URL(CONFIG.OPEN_LIBRARY_SEARCH_URL);
       searchUrl.searchParams.set('q', searchQuery);
       searchUrl.searchParams.set('limit', '1');
-      searchUrl.searchParams.set(
-        'fields',
-        'key,title,author_name,first_publish_year,cover_i,number_of_pages_median,language'
-      );
+      searchUrl.searchParams.set('fields', OPEN_LIBRARY_SEARCH_FIELDS);
       const res = await fetchWithTimeout(
         searchUrl.toString(),
         { signal, headers: { Accept: 'application/json' } },
@@ -193,7 +401,12 @@ export async function getOpenLibraryBookDetails(
           if (!workKey && doc.key) {
             workKey = parseOpenLibraryWorkKey(doc.key);
           }
-          posterUrl = buildOpenLibraryCoverUrl(doc.cover_i);
+          if (typeof doc.cover_i === 'number' && doc.cover_i > 0) {
+            coverId = Math.round(doc.cover_i);
+            posterUrl = buildOpenLibraryCoverUrl(coverId);
+          }
+          coverEditionKey = parseEditionKey(doc.cover_edition_key);
+          isbn = pickFirstIsbn(doc.isbn);
           releaseYear = doc.first_publish_year ? String(doc.first_publish_year) : undefined;
           if (Array.isArray(doc.author_name) && doc.author_name.length > 0) {
             authors = doc.author_name.map((a) => a.trim()).filter(Boolean);
@@ -248,8 +461,12 @@ export async function getOpenLibraryBookDetails(
       if (!releaseYear && work.first_publish_date) {
         releaseYear = extractYear(work.first_publish_date);
       }
-      if (!posterUrl && Array.isArray(work.covers) && work.covers[0] && work.covers[0] > 0) {
-        posterUrl = buildOpenLibraryCoverUrl(work.covers[0]);
+      if (!coverId && Array.isArray(work.covers)) {
+        const validCover = work.covers.find((id) => typeof id === 'number' && id > 0);
+        if (validCover) {
+          coverId = Math.round(validCover);
+          posterUrl = buildOpenLibraryCoverUrl(coverId);
+        }
       }
 
       // Resolve author names if search doc didn't return them
@@ -294,17 +511,20 @@ export async function getOpenLibraryBookDetails(
           publisher = edition.publishers[0].trim();
         }
         if (!isbn) {
-          const isbn13 = edition.isbn_13?.find((i) => i.trim().length > 0)?.trim();
-          const isbn10 = edition.isbn_10?.find((i) => i.trim().length > 0)?.trim();
+          const isbn13 = pickFirstIsbn(edition.isbn_13);
+          const isbn10 = pickFirstIsbn(edition.isbn_10);
           if (isbn13 || isbn10) isbn = isbn13 ?? isbn10;
         }
-        if (
-          !posterUrl &&
-          Array.isArray(edition.covers) &&
-          edition.covers[0] &&
-          edition.covers[0] > 0
-        ) {
-          posterUrl = buildOpenLibraryCoverUrl(edition.covers[0]);
+        if (!coverEditionKey) {
+          const edKey = parseEditionKey(edition.key);
+          if (edKey) coverEditionKey = edKey;
+        }
+        if (!coverId && Array.isArray(edition.covers)) {
+          const validCover = edition.covers.find((id) => typeof id === 'number' && id > 0);
+          if (validCover) {
+            coverId = Math.round(validCover);
+            posterUrl = buildOpenLibraryCoverUrl(coverId);
+          }
         }
         if (languages.length === 0 && Array.isArray(edition.languages)) {
           const codes = edition.languages
@@ -312,7 +532,9 @@ export async function getOpenLibraryBookDetails(
             .filter(Boolean);
           languages = dedupeLanguages(codes);
         }
-        if (pageCount && publisher && isbn && posterUrl && languages.length > 0) break;
+        if (pageCount && publisher && isbn && coverId && coverEditionKey && languages.length > 0) {
+          break;
+        }
       }
     }
 
@@ -329,7 +551,21 @@ export async function getOpenLibraryBookDetails(
     }
   }
 
+  // Cache cover metadata so subsequent cover fixes don't re-request
+  if (workKey) {
+    await setCachedBookCoverLookup({
+      cacheKey: `work:${workKey.toLowerCase()}`,
+      coverId,
+      coverEditionKey,
+      isbn: sanitizeIsbn(isbn),
+      olWorkKey: workKey,
+      posterUrl: normalizePosterUrl(posterUrl),
+    });
+  }
+
   const hasAny =
+    Boolean(coverId) ||
+    Boolean(coverEditionKey) ||
     Boolean(posterUrl) ||
     Boolean(releaseYear) ||
     Boolean(authors?.length) ||
@@ -347,6 +583,8 @@ export async function getOpenLibraryBookDetails(
     title,
     releaseYear,
     posterUrl: normalizePosterUrl(posterUrl),
+    coverId,
+    coverEditionKey,
     creator: authors && authors.length > 0 ? authors.join(', ') : undefined,
     authors: authors && authors.length > 0 ? authors : undefined,
     pageCount,
@@ -356,7 +594,7 @@ export async function getOpenLibraryBookDetails(
     olWorkKey: workKey ?? undefined,
     description,
     publisher,
-    isbn,
+    isbn: sanitizeIsbn(isbn),
     subjects,
     olRating,
     olRatingCount,

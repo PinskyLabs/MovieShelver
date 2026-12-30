@@ -1,0 +1,119 @@
+import { useEffect, useMemo, useState } from 'react';
+import { getBookCoverCandidates, rememberFailedIsbn } from '../utils/bookCover';
+import { PosterPlaceholder } from './PosterPlaceholder';
+
+interface BookCoverProps {
+  title: string;
+  coverId?: number;
+  coverEditionKey?: string;
+  isbn?: string;
+  posterUrl?: string;
+  creator?: string;
+  releaseYear?: string;
+  isDark: boolean;
+  size?: 'xs' | 'sm' | 'md' | 'lg';
+  className?: string;
+  hidePlaceholderText?: boolean;
+}
+
+/**
+ * Shared Open Library book cover component used across suggestions, tiles,
+ * Timeline stacks, and the book detail sheet.
+ *
+ * Uses a plain <img> with referrerPolicy="no-referrer", loading="lazy", and
+ * decoding="async", never setting crossOrigin. Falls through candidates:
+ * (a) /b/id/{cover_i}-M.jpg?default=false
+ * (b) /b/olid/{cover_edition_key}-M.jpg?default=false
+ * (c) /b/isbn/{isbn}-M.jpg?default=false (last resort, remembered if failed)
+ */
+export function BookCover({
+  title,
+  coverId,
+  coverEditionKey,
+  isbn,
+  posterUrl,
+  creator,
+  releaseYear,
+  isDark,
+  size = 'md',
+  className = '',
+  hidePlaceholderText = false,
+}: BookCoverProps) {
+  const candidates = useMemo(
+    () =>
+      getBookCoverCandidates({
+        coverId,
+        coverEditionKey,
+        isbn,
+        posterUrl,
+      }),
+    [coverId, coverEditionKey, isbn, posterUrl]
+  );
+
+  const candidatesKey = candidates.map((c) => c.url).join('|');
+  const [candidateIndex, setCandidateIndex] = useState(0);
+  const [loaded, setLoaded] = useState(false);
+
+  useEffect(() => {
+    setCandidateIndex(0);
+    setLoaded(false);
+  }, [candidatesKey]);
+
+  const activeCandidate = candidates[candidateIndex];
+  const showImage = Boolean(activeCandidate);
+  const showSkeleton = showImage && !loaded;
+
+  const advanceFallback = () => {
+    if (activeCandidate?.step === 'c') {
+      rememberFailedIsbn(isbn);
+    }
+    setLoaded(false);
+    setCandidateIndex((prev) => prev + 1);
+  };
+
+  return (
+    <div
+      className={`relative aspect-[2/3] w-full overflow-hidden bg-surface-muted dark:bg-surface-muted-dark ${className}`}
+    >
+      <PosterPlaceholder
+        title={title}
+        creator={creator}
+        releaseYear={releaseYear}
+        type="book"
+        size={size}
+        isDark={isDark}
+        hideText={hidePlaceholderText}
+      />
+
+      {showSkeleton && (
+        <div
+          aria-hidden="true"
+          className="absolute inset-0 animate-pulse bg-[#E5E0D6]/85 dark:bg-[#2B2722]/85"
+        />
+      )}
+
+      {showImage && activeCandidate && (
+        <img
+          key={activeCandidate.url}
+          src={activeCandidate.url}
+          alt={`${title} cover`}
+          loading="lazy"
+          decoding="async"
+          referrerPolicy="no-referrer"
+          onLoad={(event) => {
+            const img = event.currentTarget;
+            if (img.naturalWidth <= 1 || img.naturalHeight <= 1) {
+              advanceFallback();
+              return;
+            }
+            setLoaded(true);
+          }}
+          onError={advanceFallback}
+          className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-200 ${
+            loaded ? 'opacity-100' : 'opacity-0'
+          }`}
+        />
+      )}
+    </div>
+  );
+}

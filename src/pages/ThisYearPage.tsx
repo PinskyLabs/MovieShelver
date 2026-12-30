@@ -90,7 +90,7 @@ export function ThisYearPage({
       ) : (
         <div className="grid grid-cols-2 gap-x-3.5 gap-y-5">
           {sorted.map((entry) => (
-            <Tile key={entry.id} entry={entry} isDark={isDark} onSelect={onSelectEntry} />
+            <Tile key={entry.id} entry={entry} isDark={isDark} onSelect={onSelectEntry} showYear />
           ))}
         </div>
       )}

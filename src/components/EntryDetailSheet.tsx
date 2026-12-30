@@ -22,6 +22,7 @@ import {
   formatYearDisplay,
 } from '../utils/format';
 import { getTypeLabel } from '../utils/summary';
+import { BookCover } from './BookCover';
 import { BottomSheet } from './BottomSheet';
 import { ConfirmDialog } from './ConfirmDialog';
 import { PosterImage } from './PosterImage';
@@ -52,7 +53,7 @@ export function canFetchDetails(entry: Entry): boolean {
       entry.externalId.trim() ||
       entry.imdbId?.trim() ||
       entry.olWorkKey?.trim() ||
-      (entry.type !== 'book' && entry.title.trim())
+      entry.title.trim()
   );
 }
 
@@ -60,6 +61,7 @@ export function isMissingRichFields(entry: Entry): boolean {
   if (entry.needsRefresh) return true;
   if (entry.type === 'book') {
     return (
+      (!entry.coverId && !entry.coverEditionKey) ||
       !entry.description ||
       !entry.pageCount ||
       !entry.publisher ||
@@ -561,17 +563,32 @@ export function EntryDetailSheet({
             {/* 1. Header row */}
             <div className="flex items-start gap-4">
               <div className="w-[112px] shrink-0 overflow-hidden rounded-[16px] shadow-[0_6px_18px_rgba(31,29,26,0.12)] dark:shadow-[0_6px_20px_rgba(0,0,0,0.45)]">
-                <PosterImage
-                  title={entry.title}
-                  posterUrl={entry.posterUrl}
-                  creator={entry.creator}
-                  releaseYear={entry.releaseYear}
-                  type={entry.type}
-                  isDark={isDark}
-                  size="sm"
-                  loading="eager"
-                  hidePlaceholderText
-                />
+                {entry.type === 'book' ? (
+                  <BookCover
+                    title={entry.title}
+                    coverId={entry.coverId}
+                    coverEditionKey={entry.coverEditionKey}
+                    isbn={entry.isbn}
+                    posterUrl={entry.posterUrl}
+                    creator={entry.creator}
+                    releaseYear={entry.releaseYear}
+                    isDark={isDark}
+                    size="sm"
+                    hidePlaceholderText
+                  />
+                ) : (
+                  <PosterImage
+                    title={entry.title}
+                    posterUrl={entry.posterUrl}
+                    creator={entry.creator}
+                    releaseYear={entry.releaseYear}
+                    type={entry.type}
+                    isDark={isDark}
+                    size="sm"
+                    loading="eager"
+                    hidePlaceholderText
+                  />
+                )}
               </div>
 
               <div className="flex min-w-0 flex-1 flex-col gap-1.5 pt-0.5">

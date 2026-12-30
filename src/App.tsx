@@ -2,6 +2,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Capacitor } from '@capacitor/core';
 import { SplashScreen } from '@capacitor/splash-screen';
+import { getOmdbDetailsByImdbId } from './api/providers/omdb';
+import {
+  lookupOpenLibraryBookCover,
+  lookupOpenLibraryPageCount,
+} from './api/providers/openlibrary';
 import { fetchEntryDetails } from './api/suggestions';
 import { CONFIG } from './config';
 import {
@@ -10,6 +15,7 @@ import {
   db,
   deleteEntry,
   exportAllData,
+  getCachedOmdbDetails,
   importBackupData,
   saveEntry,
   saveYearNote,
@@ -55,6 +61,8 @@ function buildEntryPatchFromDetails(entry: Entry, details: EntryDetails): Partia
     if (details.description) patch.description = details.description;
     if (details.publisher) patch.publisher = details.publisher;
     if (details.isbn) patch.isbn = details.isbn;
+    if (details.coverId) patch.coverId = details.coverId;
+    if (details.coverEditionKey) patch.coverEditionKey = details.coverEditionKey;
     if (details.subjects && details.subjects.length > 0) {
       patch.subjects = details.subjects.slice(0, 5);
     }
@@ -116,6 +124,7 @@ export default function App() {
   const recordCloseGuardRef = useRef<() => void>(() => setRecordOpen(false));
   const mediaDetailCloseGuardRef = useRef<() => void>(() => setDetailEntryId(null));
   const bgAttemptedRef = useRef<Set<string>>(new Set());
+  const metaBackfillAttemptedRef = useRef<Set<string>>(new Set());
 
   // Hide Capacitor splash screen once React has mounted
   useEffect(() => {
@@ -204,6 +213,97 @@ export default function App() {
     };
   }, [entries, isOnline]);
 
+  // Quietly backfill missing movie runtimeMinutes (via cached OMDb) and book pageCount
+  // (via Open Library) at most 1 request per second, skipping entries that failed this session.
+  useEffect(() => {
+    if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+
+    const pending = entries.filter((entry) => {
+      if (metaBackfillAttemptedRef.current.has(entry.id)) return false;
+      if (entry.type === 'movie') {
+        return (
+          (!entry.runtimeMinutes || entry.runtimeMinutes <= 0) &&
+          Boolean(entry.imdbId?.trim()) &&
+          Boolean(CONFIG.OMDB_API_KEY)
+        );
+      }
+      if (entry.type === 'book') {
+        return (
+          (!entry.pageCount || entry.pageCount <= 0) &&
+          Boolean(entry.olWorkKey?.trim())
+        );
+      }
+      return false;
+    });
+
+    if (pending.length === 0) return;
+
+    for (const item of pending) {
+      metaBackfillAttemptedRef.current.add(item.id);
+    }
+
+    let cancelled = false;
+    const queue = [...pending];
+
+    const runBackfill = async () => {
+      let lastNetworkAt = 0;
+
+      while (!cancelled && queue.length > 0) {
+        const target = queue.shift();
+        if (!target) break;
+
+        try {
+          if (target.type === 'movie' && target.imdbId) {
+            const cached = await getCachedOmdbDetails(target.imdbId);
+            if (cancelled) return;
+            if (cached?.runtimeMinutes && cached.runtimeMinutes > 0) {
+              await updateEntryFields(target.id, { runtimeMinutes: cached.runtimeMinutes });
+              continue;
+            }
+            if (cached) {
+              // Already cached without runtime; do not re-fetch
+              continue;
+            }
+
+            const elapsed = Date.now() - lastNetworkAt;
+            if (lastNetworkAt > 0 && elapsed < 1000) {
+              await new Promise((resolve) => window.setTimeout(resolve, 1000 - elapsed));
+            }
+            if (cancelled) return;
+
+            lastNetworkAt = Date.now();
+            const details = await getOmdbDetailsByImdbId(target.imdbId);
+            if (cancelled) return;
+            if (details?.runtimeMinutes && details.runtimeMinutes > 0) {
+              await updateEntryFields(target.id, { runtimeMinutes: details.runtimeMinutes });
+            }
+          } else if (target.type === 'book' && target.olWorkKey) {
+            const elapsed = Date.now() - lastNetworkAt;
+            if (lastNetworkAt > 0 && elapsed < 1000) {
+              await new Promise((resolve) => window.setTimeout(resolve, 1000 - elapsed));
+            }
+            if (cancelled) return;
+
+            lastNetworkAt = Date.now();
+            const pageCount = await lookupOpenLibraryPageCount(target.olWorkKey);
+            if (cancelled) return;
+            if (pageCount && pageCount > 0) {
+              await updateEntryFields(target.id, { pageCount });
+            }
+          }
+        } catch {
+          // Skip for the rest of this session; already recorded in metaBackfillAttemptedRef
+        }
+      }
+    };
+
+    void runBackfill();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [entries, isOnline]);
+
   const currentYearEntries = useMemo(
     () => entries.filter((entry) => getEntryYear(entry.consumedAt) === currentYear),
     [entries, currentYear]
@@ -211,14 +311,17 @@ export default function App() {
 
   const missingPosterEligible = useMemo(
     () =>
-      entries.filter(
-        (entry) =>
+      entries.filter((entry) => {
+        if (entry.type === 'book') {
+          return (!entry.coverId || !entry.coverEditionKey) && entry.title.trim().length > 0;
+        }
+        return (
           (!entry.posterUrl || isLegacyBlockedPosterUrl(entry.posterUrl) || entry.needsRefresh) &&
           (entry.externalId.trim().length > 0 ||
             Boolean(entry.imdbId) ||
-            Boolean(entry.olWorkKey) ||
-            entry.type !== 'book')
-      ),
+            entry.title.trim().length > 0)
+        );
+      }),
     [entries]
   );
 
@@ -308,7 +411,12 @@ export default function App() {
 
   const handleRefreshEntryDetails = useCallback(
     async (entry: Entry, manual: boolean): Promise<boolean> => {
-      if (!entry.externalId.trim() && !entry.imdbId && !entry.olWorkKey && entry.type === 'book') {
+      if (
+        !entry.externalId.trim() &&
+        !entry.imdbId &&
+        !entry.olWorkKey &&
+        !entry.title.trim()
+      ) {
         return false;
       }
       try {
@@ -318,7 +426,12 @@ export default function App() {
           entry.title,
           undefined,
           entry.releaseYear,
-          { imdbId: entry.imdbId, olWorkKey: entry.olWorkKey, bypassCache: manual }
+          {
+            imdbId: entry.imdbId,
+            olWorkKey: entry.olWorkKey,
+            author: entry.authors?.[0] ?? entry.creator,
+            bypassCache: manual,
+          }
         );
         if (!details) return false;
 
@@ -346,34 +459,78 @@ export default function App() {
     }
 
     let fixedCount = 0;
+    let lastBookRequestAt = 0;
+
     for (let i = 0; i < targets.length; i += 1) {
       const target = targets[i];
       try {
-        const details = await fetchEntryDetails(
-          target.type,
-          target.externalId,
-          target.title,
-          undefined,
-          target.releaseYear,
-          { imdbId: target.imdbId, olWorkKey: target.olWorkKey }
-        );
-        if (details) {
-          const patch = buildEntryPatchFromDetails(target, details);
-          if (details.posterUrl) fixedCount += 1;
-          if (Object.keys(patch).length > 0) {
-            await updateEntryFields(target.id, patch);
+        if (target.type === 'book') {
+          const author = target.authors?.[0] ?? target.creator;
+          // Respect 1 request per second rate limit for Open Library lookups
+          const elapsed = Date.now() - lastBookRequestAt;
+          if (lastBookRequestAt > 0 && elapsed < 1000) {
+            await new Promise((resolve) => window.setTimeout(resolve, 1000 - elapsed));
+          }
+          const lookup = await lookupOpenLibraryBookCover({
+            olWorkKey: target.olWorkKey,
+            title: target.title,
+            author,
+            bypassCache: false,
+          });
+          if (lookup && !lookup.fromCache) {
+            lastBookRequestAt = Date.now();
+          }
+          if (lookup) {
+            const patch: Partial<Entry> = {};
+            if (lookup.coverId && lookup.coverId !== target.coverId) {
+              patch.coverId = lookup.coverId;
+            }
+            if (lookup.coverEditionKey && lookup.coverEditionKey !== target.coverEditionKey) {
+              patch.coverEditionKey = lookup.coverEditionKey;
+            }
+            if (lookup.isbn && !target.isbn) {
+              patch.isbn = lookup.isbn;
+            }
+            if (lookup.olWorkKey && !target.olWorkKey) {
+              patch.olWorkKey = lookup.olWorkKey;
+            }
+            if (lookup.posterUrl && !target.posterUrl) {
+              patch.posterUrl = lookup.posterUrl;
+            }
+            if (Object.keys(patch).length > 0) {
+              await updateEntryFields(target.id, patch);
+              if (patch.coverId || patch.coverEditionKey || patch.posterUrl) {
+                fixedCount += 1;
+              }
+            }
+          }
+        } else {
+          const details = await fetchEntryDetails(
+            target.type,
+            target.externalId,
+            target.title,
+            undefined,
+            target.releaseYear,
+            { imdbId: target.imdbId }
+          );
+          if (details) {
+            const patch = buildEntryPatchFromDetails(target, details);
+            if (details.posterUrl) fixedCount += 1;
+            if (Object.keys(patch).length > 0) {
+              await updateEntryFields(target.id, patch);
+            }
           }
         }
       } catch {
         // Keep processing remaining entries
       }
-      onProgress({ done: i + 1, total: targets.length });
+      onProgress({ done: i + 1, total: targets.length, currentTitle: target.title });
     }
 
     showToast(
       fixedCount > 0
-        ? `Updated ${fixedCount} of ${targets.length} posters`
-        : 'No new posters found'
+        ? `Updated ${fixedCount} of ${targets.length} covers & posters`
+        : 'No new covers or posters found'
     );
   };
 
@@ -431,6 +588,7 @@ export default function App() {
     setDetailEntryId(null);
     setTimelineDetail(null);
     bgAttemptedRef.current.clear();
+    metaBackfillAttemptedRef.current.clear();
     showToast('All data deleted');
   };
 

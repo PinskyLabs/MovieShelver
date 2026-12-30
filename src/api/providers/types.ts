@@ -30,6 +30,8 @@ export interface NormalizedMediaItem {
   description?: string;
   publisher?: string;
   isbn?: string;
+  coverId?: number;
+  coverEditionKey?: string;
   subjects?: string[];
   olRating?: number;
   olRatingCount?: number;

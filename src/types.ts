@@ -53,7 +53,9 @@ export interface Entry {
   // Book detail fields (Open Library work, editions, ratings)
   description?: string;
   publisher?: string;
-  isbn?: string;
+  isbn?: string; // first ISBN only
+  coverId?: number; // Open Library cover_i
+  coverEditionKey?: string; // Open Library cover_edition_key (e.g. OL12345M)
   subjects?: string[]; // top 5
   olRating?: number;
   olRatingCount?: number;
@@ -88,6 +90,8 @@ export interface EntryDetails {
   description?: string;
   publisher?: string;
   isbn?: string;
+  coverId?: number;
+  coverEditionKey?: string;
   subjects?: string[];
   olRating?: number;
   olRatingCount?: number;
@@ -98,6 +102,16 @@ export interface EntryDetails {
 export interface OmdbCacheRecord {
   imdbId: string;
   data: EntryDetails;
+  cachedAt: string; // ISO timestamp
+}
+
+export interface BookCoverCacheRecord {
+  cacheKey: string;
+  coverId?: number;
+  coverEditionKey?: string;
+  isbn?: string;
+  olWorkKey?: string;
+  posterUrl?: string;
   cachedAt: string; // ISO timestamp
 }
 
@@ -120,6 +134,9 @@ export interface Suggestion {
   languages?: string[];
   imdbId?: string;
   olWorkKey?: string;
+  coverId?: number;
+  coverEditionKey?: string;
+  isbn?: string;
 }
 
 export interface BackupPayload {

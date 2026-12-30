@@ -11,6 +11,7 @@ import type { Entry, EntryDetails, EntrySource, EntryType, Suggestion } from '..
 import { normalizePosterUrl } from '../utils/format';
 import { getRewatchableLabel } from '../utils/summary';
 import { generateId } from '../utils/uuid';
+import { BookCover } from '../components/BookCover';
 import { Chips, type ChipOption } from '../components/Chips';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { LanguageSelect } from '../components/LanguageSelect';
@@ -85,6 +86,8 @@ export function RecordPage({
           description: editingEntry.description,
           publisher: editingEntry.publisher,
           isbn: editingEntry.isbn,
+          coverId: editingEntry.coverId,
+          coverEditionKey: editingEntry.coverEditionKey,
           subjects: editingEntry.subjects,
           olRating: editingEntry.olRating,
           olRatingCount: editingEntry.olRatingCount,
@@ -207,6 +210,8 @@ export function RecordPage({
       description: details.description ?? prev?.description,
       publisher: details.publisher ?? prev?.publisher,
       isbn: details.isbn ?? prev?.isbn,
+      coverId: details.coverId ?? prev?.coverId,
+      coverEditionKey: details.coverEditionKey ?? prev?.coverEditionKey,
       subjects: details.subjects ?? prev?.subjects,
       olRating: details.olRating ?? prev?.olRating,
       olRatingCount: details.olRatingCount ?? prev?.olRatingCount,
@@ -381,6 +386,9 @@ export function RecordPage({
       languages: item.languages,
       imdbId: item.imdbId,
       olWorkKey: item.olWorkKey,
+      coverId: item.coverId,
+      coverEditionKey: item.coverEditionKey,
+      isbn: item.isbn,
     });
 
     if (item.languages?.length) {
@@ -408,6 +416,7 @@ export function RecordPage({
       void fetchEntryDetails(type, resolvedExternalId, item.title, undefined, item.releaseYear, {
         imdbId: item.imdbId,
         olWorkKey: item.olWorkKey,
+        author: item.creator,
       })
         .then((details) => {
           if (details) applyFetchedDetails(details);
@@ -530,6 +539,8 @@ export function RecordPage({
               description: latest.description ?? merged.description,
               publisher: latest.publisher ?? merged.publisher,
               isbn: latest.isbn ?? merged.isbn,
+              coverId: latest.coverId ?? merged.coverId,
+              coverEditionKey: latest.coverEditionKey ?? merged.coverEditionKey,
               subjects: latest.subjects ?? merged.subjects,
               olRating: latest.olRating ?? merged.olRating,
               olRatingCount: latest.olRatingCount ?? merged.olRatingCount,
@@ -607,6 +618,8 @@ export function RecordPage({
         description: type === 'book' ? merged.description : undefined,
         publisher: type === 'book' ? merged.publisher : undefined,
         isbn: type === 'book' ? merged.isbn : undefined,
+        coverId: type === 'book' ? merged.coverId : undefined,
+        coverEditionKey: type === 'book' ? merged.coverEditionKey : undefined,
         subjects: type === 'book' ? merged.subjects?.slice(0, 5) : undefined,
         olRating: type === 'book' ? merged.olRating : undefined,
         olRatingCount: type === 'book' ? merged.olRatingCount : undefined,
@@ -729,13 +742,25 @@ export function RecordPage({
               {source !== 'manual' && (
                 <div className="flex items-center gap-3 rounded-2xl bg-surface p-2.5 shadow-[0_1px_4px_rgba(31,29,26,0.05)] dark:bg-surface-dark">
                   <div className="w-10 shrink-0 overflow-hidden rounded-lg">
-                    <PosterImage
-                      title={title}
-                      posterUrl={posterUrl}
-                      isDark={isDark}
-                      size="xs"
-                      loading="eager"
-                    />
+                    {type === 'book' ? (
+                      <BookCover
+                        title={title}
+                        coverId={fetchedDetails?.coverId}
+                        coverEditionKey={fetchedDetails?.coverEditionKey}
+                        isbn={fetchedDetails?.isbn}
+                        posterUrl={posterUrl}
+                        isDark={isDark}
+                        size="xs"
+                      />
+                    ) : (
+                      <PosterImage
+                        title={title}
+                        posterUrl={posterUrl}
+                        isDark={isDark}
+                        size="xs"
+                        loading="eager"
+                      />
+                    )}
                   </div>
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-[13px] font-semibold text-ink dark:text-ink-dark">
@@ -799,13 +824,25 @@ export function RecordPage({
                         className="flex min-h-[60px] w-full items-center gap-3 border-b border-hairline/70 px-3.5 py-2.5 text-left transition-colors last:border-b-0 hover:bg-surface-muted/65 active:bg-surface-muted dark:border-hairline-dark/70 dark:hover:bg-surface-muted-dark/65 dark:active:bg-surface-muted-dark"
                       >
                         <div className="w-9 shrink-0 overflow-hidden rounded-md">
-                          <PosterImage
-                            title={item.title}
-                            posterUrl={item.posterUrl}
-                            isDark={isDark}
-                            size="xs"
-                            loading="eager"
-                          />
+                          {type === 'book' ? (
+                            <BookCover
+                              title={item.title}
+                              coverId={item.coverId}
+                              coverEditionKey={item.coverEditionKey}
+                              isbn={item.isbn}
+                              posterUrl={item.posterUrl}
+                              isDark={isDark}
+                              size="xs"
+                            />
+                          ) : (
+                            <PosterImage
+                              title={item.title}
+                              posterUrl={item.posterUrl}
+                              isDark={isDark}
+                              size="xs"
+                              loading="eager"
+                            />
+                          )}
                         </div>
                         <div className="min-w-0 flex-1">
                           <p className="truncate text-[14px] font-medium text-ink dark:text-ink-dark">

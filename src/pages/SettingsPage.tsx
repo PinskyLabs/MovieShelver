@@ -30,6 +30,7 @@ const THEME_OPTIONS: readonly ChipOption<ThemeMode>[] = [
 export interface PosterFixProgress {
   done: number;
   total: number;
+  currentTitle?: string;
 }
 
 interface SettingsPageProps {
@@ -320,7 +321,7 @@ export function SettingsPage({
                             {item.status === 'pass' ? 'Pass' : 'Fail'}
                           </span>
                         </p>
-                        <p className="text-[12px] leading-[1.4] text-ink-muted dark:text-ink-muted-dark break-words">
+                        <p className="text-[12px] leading-[1.45] text-ink-muted dark:text-ink-muted-dark break-all">
                           {item.detail}
                         </p>
                       </div>
@@ -367,9 +368,13 @@ export function SettingsPage({
 
               {posterProgress && posterProgress.total > 0 && (
                 <div className="flex flex-col gap-1.5 border-t border-hairline/70 px-4 py-2.5 dark:border-hairline-dark/70">
-                  <div className="flex items-center justify-between text-[12px] tabular-nums text-ink-muted dark:text-ink-muted-dark">
-                    <span>Refreshing entries</span>
-                    <span>
+                  <div className="flex items-center justify-between gap-3 text-[12px] tabular-nums text-ink-muted dark:text-ink-muted-dark">
+                    <span className="min-w-0 truncate">
+                      {posterProgress.currentTitle
+                        ? `Checking ${posterProgress.currentTitle}`
+                        : 'Refreshing entries'}
+                    </span>
+                    <span className="shrink-0">
                       {posterProgress.done} / {posterProgress.total}
                     </span>
                   </div>

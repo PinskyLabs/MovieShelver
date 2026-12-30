@@ -1,5 +1,6 @@
 import type { Entry, EntryType } from '../types';
 import { sortForPosterStack } from '../utils/sort';
+import { BookCover } from './BookCover';
 import { PosterImage } from './PosterImage';
 
 interface PosterStackProps {
@@ -55,15 +56,28 @@ export function PosterStack({
                 className="pointer-events-none absolute inset-x-[13%] top-[2%] bottom-[12%] origin-bottom overflow-hidden rounded-[9px] opacity-80 shadow-[0_2px_6px_rgba(0,0,0,0.12)] transition-transform duration-200 group-hover:translate-x-[5px] group-hover:rotate-[10deg] dark:shadow-[0_3px_10px_rgba(0,0,0,0.5)]"
                 style={{ transform: 'translate(9px, -2px) rotate(8deg) scale(0.86)' }}
               >
-                <PosterImage
-                  title={third.title}
-                  posterUrl={third.posterUrl}
-                  type={type}
-                  isDark={isDark}
-                  size="xs"
-                  loading="lazy"
-                  className="!h-full !w-full !aspect-auto"
-                />
+                {type === 'book' ? (
+                  <BookCover
+                    title={third.title}
+                    coverId={third.coverId}
+                    coverEditionKey={third.coverEditionKey}
+                    isbn={third.isbn}
+                    posterUrl={third.posterUrl}
+                    isDark={isDark}
+                    size="xs"
+                    className="!h-full !w-full !aspect-auto"
+                  />
+                ) : (
+                  <PosterImage
+                    title={third.title}
+                    posterUrl={third.posterUrl}
+                    type={type}
+                    isDark={isDark}
+                    size="xs"
+                    loading="lazy"
+                    className="!h-full !w-full !aspect-auto"
+                  />
+                )}
               </div>
             )}
 
@@ -74,32 +88,60 @@ export function PosterStack({
                 className="pointer-events-none absolute inset-x-[12%] top-[4%] bottom-[8%] origin-bottom overflow-hidden rounded-[9px] opacity-90 shadow-[0_2px_7px_rgba(0,0,0,0.14)] transition-transform duration-200 group-hover:-translate-x-[5px] group-hover:-rotate-[9deg] dark:shadow-[0_3px_10px_rgba(0,0,0,0.5)]"
                 style={{ transform: 'translate(-8px, -1px) rotate(-7deg) scale(0.91)' }}
               >
-                <PosterImage
-                  title={second.title}
-                  posterUrl={second.posterUrl}
-                  type={type}
-                  isDark={isDark}
-                  size="xs"
-                  loading="lazy"
-                  className="!h-full !w-full !aspect-auto"
-                />
+                {type === 'book' ? (
+                  <BookCover
+                    title={second.title}
+                    coverId={second.coverId}
+                    coverEditionKey={second.coverEditionKey}
+                    isbn={second.isbn}
+                    posterUrl={second.posterUrl}
+                    isDark={isDark}
+                    size="xs"
+                    className="!h-full !w-full !aspect-auto"
+                  />
+                ) : (
+                  <PosterImage
+                    title={second.title}
+                    posterUrl={second.posterUrl}
+                    type={type}
+                    isDark={isDark}
+                    size="xs"
+                    loading="lazy"
+                    className="!h-full !w-full !aspect-auto"
+                  />
+                )}
               </div>
             )}
 
             {/* Top card (highest-rated, fully visible) */}
             {top && (
               <div className="relative z-10 mx-auto h-full w-[78%] overflow-hidden rounded-[10px] shadow-[0_4px_12px_rgba(31,29,26,0.16)] ring-1 ring-black/5 transition-transform duration-200 group-hover:-translate-y-0.5 dark:shadow-[0_6px_16px_rgba(0,0,0,0.55)] dark:ring-white/10">
-                <PosterImage
-                  title={top.title}
-                  posterUrl={top.posterUrl}
-                  creator={top.creator}
-                  releaseYear={top.releaseYear}
-                  type={type}
-                  isDark={isDark}
-                  size="sm"
-                  loading="lazy"
-                  className="!h-full !w-full !aspect-auto"
-                />
+                {type === 'book' ? (
+                  <BookCover
+                    title={top.title}
+                    coverId={top.coverId}
+                    coverEditionKey={top.coverEditionKey}
+                    isbn={top.isbn}
+                    posterUrl={top.posterUrl}
+                    creator={top.creator}
+                    releaseYear={top.releaseYear}
+                    isDark={isDark}
+                    size="sm"
+                    className="!h-full !w-full !aspect-auto"
+                  />
+                ) : (
+                  <PosterImage
+                    title={top.title}
+                    posterUrl={top.posterUrl}
+                    creator={top.creator}
+                    releaseYear={top.releaseYear}
+                    type={type}
+                    isDark={isDark}
+                    size="sm"
+                    loading="lazy"
+                    className="!h-full !w-full !aspect-auto"
+                  />
+                )}
               </div>
             )}
           </>

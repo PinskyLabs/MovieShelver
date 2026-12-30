@@ -6,6 +6,8 @@ import type {
   ProviderId,
   Suggestion,
 } from '../types';
+import { getMostRecentBookEntry } from '../db';
+import { probeBookCover } from '../utils/bookCover';
 import {
   getOmdbDetailsByImdbId,
   lookupOmdbByTitle,
@@ -64,6 +66,9 @@ function toSuggestion(item: NormalizedMediaItem): Suggestion {
     languages: item.languages.length > 0 ? item.languages : undefined,
     imdbId: item.imdbId,
     olWorkKey: item.olWorkKey,
+    coverId: item.coverId,
+    coverEditionKey: item.coverEditionKey,
+    isbn: item.isbn,
   };
 }
 
@@ -91,6 +96,8 @@ function toEntryDetails(item: NormalizedMediaItem): EntryDetails {
     description: item.description,
     publisher: item.publisher,
     isbn: item.isbn,
+    coverId: item.coverId,
+    coverEditionKey: item.coverEditionKey,
     subjects: item.subjects,
     olRating: item.olRating,
     olRatingCount: item.olRatingCount,
@@ -196,6 +203,7 @@ export async function fetchSuggestions(
 export interface FetchDetailsOptions {
   imdbId?: string;
   olWorkKey?: string;
+  author?: string;
   bypassCache?: boolean;
 }
 
@@ -215,7 +223,12 @@ export async function fetchEntryDetails(
     if (typeof navigator !== 'undefined' && !navigator.onLine) return null;
     const targetId = options.olWorkKey ? `ol-${options.olWorkKey}` : externalId;
     if (!targetId.trim() && !fallbackTitle?.trim()) return null;
-    const item = await getOpenLibraryBookDetails(targetId, fallbackTitle, signal);
+    const item = await getOpenLibraryBookDetails(
+      targetId,
+      fallbackTitle,
+      signal,
+      options.author
+    );
     return item ? toEntryDetails(item) : null;
   }
 
@@ -275,7 +288,7 @@ function testLoadImage(url: string, timeoutMs = 8000): Promise<{ ok: boolean; de
 export async function runConnectionTests(): Promise<ConnectionCheckItem[]> {
   const results: ConnectionCheckItem[] = [];
   let omdbPosterUrl: string | undefined;
-  let openLibraryCoverUrl: string | undefined;
+  let firstDuneBook: NormalizedMediaItem | undefined;
 
   // 1. OMDb detail check (The Shawshank Redemption: tt0111161)
   if (!CONFIG.OMDB_API_KEY) {
@@ -320,7 +333,7 @@ export async function runConnectionTests(): Promise<ConnectionCheckItem[]> {
   try {
     const books = await searchOpenLibraryBooks('dune');
     const first = books[0];
-    openLibraryCoverUrl = books.find((b) => Boolean(b.posterUrl))?.posterUrl;
+    firstDuneBook = first;
     results.push({
       id: 'openlibrary-search',
       label: 'Open Library search ("dune")',
@@ -425,15 +438,52 @@ export async function runConnectionTests(): Promise<ConnectionCheckItem[]> {
     });
   }
 
-  const olImgCheck = await testLoadImage(
-    openLibraryCoverUrl ?? `${CONFIG.OPEN_LIBRARY_COVER_URL}/12818862-M.jpg?default=false`
-  );
-  results.push({
-    id: 'openlibrary-image',
-    label: 'Open Library cover image',
-    status: olImgCheck.ok ? 'pass' : 'fail',
-    detail: olImgCheck.detail,
-  });
+  // 3b. Open Library cover check: first result for "dune" using shared BookCover fallback logic
+  if (firstDuneBook) {
+    const duneProbe = await probeBookCover({
+      coverId: firstDuneBook.coverId,
+      coverEditionKey: firstDuneBook.coverEditionKey,
+      isbn: firstDuneBook.isbn,
+      posterUrl: firstDuneBook.posterUrl,
+    });
+    results.push({
+      id: 'openlibrary-dune-cover',
+      label: `Book cover: "${firstDuneBook.title}" (first "dune" result)`,
+      status: duneProbe.ok ? 'pass' : 'fail',
+      detail: duneProbe.detail,
+    });
+  } else {
+    results.push({
+      id: 'openlibrary-dune-cover',
+      label: 'Book cover: first "dune" result',
+      status: 'fail',
+      detail: 'Skipped (Open Library "dune" search returned no results).',
+    });
+  }
+
+  // 3c. Open Library cover check: most recently saved book (if any) using shared BookCover fallback logic
+  const recentBook = await getMostRecentBookEntry();
+  if (recentBook) {
+    const recentProbe = await probeBookCover({
+      coverId: recentBook.coverId,
+      coverEditionKey: recentBook.coverEditionKey,
+      isbn: recentBook.isbn,
+      posterUrl: recentBook.posterUrl,
+    });
+    results.push({
+      id: 'openlibrary-recent-cover',
+      label: `Book cover: "${recentBook.title}" (most recent saved book)`,
+      status: recentProbe.ok ? 'pass' : 'fail',
+      detail: recentProbe.detail,
+    });
+  } else {
+    results.push({
+      id: 'openlibrary-recent-cover',
+      label: 'Book cover: most recent saved book',
+      status: 'pass',
+      detail: 'No saved books yet to test.',
+    });
+  }
 
   return results;
 }

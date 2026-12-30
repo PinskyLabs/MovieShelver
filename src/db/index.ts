@@ -1,6 +1,7 @@
 import Dexie, { type Table } from 'dexie';
 import type {
   BackupPayload,
+  BookCoverCacheRecord,
   Entry,
   EntryDetails,
   ImportSummary,
@@ -19,10 +20,25 @@ function extractImdbId(value: unknown): string | undefined {
   return undefined;
 }
 
+function extractCoverIdFromUrl(url: unknown): number | undefined {
+  if (typeof url !== 'string') return undefined;
+  const match = /covers\.openlibrary\.org\/b\/id\/(\d+)/i.exec(url);
+  if (!match) return undefined;
+  const parsed = Number(match[1]);
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : undefined;
+}
+
+function extractCoverEditionKeyFromUrl(url: unknown): string | undefined {
+  if (typeof url !== 'string') return undefined;
+  const match = /covers\.openlibrary\.org\/b\/olid\/(OL\d+M)/i.exec(url);
+  return match ? match[1] : undefined;
+}
+
 class MovieShelverDB extends Dexie {
   entries!: Table<Entry, string>;
   yearNotes!: Table<YearNote, number>;
   omdbCache!: Table<OmdbCacheRecord, string>;
+  bookCoverCache!: Table<BookCoverCacheRecord, string>;
 
   constructor() {
     super('MovieShelverDB');
@@ -155,6 +171,37 @@ class MovieShelverDB extends Dexie {
             }
           });
       });
+
+    // Version 5: Store structured Open Library cover identifiers (coverId, coverEditionKey, isbn)
+    // and add a persistent cache table for Open Library cover lookups so nothing is requested twice.
+    this.version(5)
+      .stores({
+        entries:
+          'id, type, consumedAt, rating, createdAt, title, externalId, imdbId, olWorkKey, needsRefresh',
+        yearNotes: 'year',
+        omdbCache: 'imdbId, cachedAt',
+        bookCoverCache: 'cacheKey, cachedAt',
+      })
+      .upgrade(async (tx) => {
+        await tx
+          .table('entries')
+          .toCollection()
+          .modify((entry: Record<string, unknown>) => {
+            if (entry.type !== 'book') return;
+            if (!entry.coverId) {
+              const extractedId = extractCoverIdFromUrl(entry.posterUrl);
+              if (extractedId) entry.coverId = extractedId;
+            }
+            if (!entry.coverEditionKey) {
+              const extractedOlid = extractCoverEditionKeyFromUrl(entry.posterUrl);
+              if (extractedOlid) entry.coverEditionKey = extractedOlid;
+            }
+            if (typeof entry.isbn === 'string') {
+              const cleaned = entry.isbn.trim();
+              entry.isbn = cleaned.length > 0 ? cleaned : undefined;
+            }
+          });
+      });
   }
 }
 
@@ -215,6 +262,45 @@ export async function setCachedOmdbDetails(
   }
 }
 
+export async function getCachedBookCoverLookup(
+  cacheKey: string
+): Promise<BookCoverCacheRecord | null> {
+  const clean = cacheKey.trim().toLowerCase();
+  if (!clean) return null;
+  try {
+    return (await db.bookCoverCache.get(clean)) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export async function setCachedBookCoverLookup(
+  record: Omit<BookCoverCacheRecord, 'cachedAt'>
+): Promise<void> {
+  const clean = record.cacheKey.trim().toLowerCase();
+  if (!clean) return;
+  try {
+    await db.bookCoverCache.put({
+      ...record,
+      cacheKey: clean,
+      cachedAt: new Date().toISOString(),
+    });
+  } catch {
+    // Cache write failure should never break app flow
+  }
+}
+
+export async function getMostRecentBookEntry(): Promise<Entry | null> {
+  try {
+    const books = await db.entries.where('type').equals('book').toArray();
+    if (books.length === 0) return null;
+    books.sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? ''));
+    return books[0] ?? null;
+  } catch {
+    return null;
+  }
+}
+
 export async function exportAllData(): Promise<BackupPayload> {
   const [entries, yearNotes] = await Promise.all([
     db.entries.toArray(),
@@ -223,7 +309,7 @@ export async function exportAllData(): Promise<BackupPayload> {
 
   return {
     app: 'MovieShelver',
-    version: 4,
+    version: 5,
     exportedAt: new Date().toISOString(),
     entries,
     yearNotes,
@@ -275,11 +361,19 @@ export async function importBackupData(payload: BackupPayload): Promise<ImportSu
 }
 
 export async function clearAllData(): Promise<void> {
-  await db.transaction('rw', db.entries, db.yearNotes, db.omdbCache, async () => {
-    await db.entries.clear();
-    await db.yearNotes.clear();
-    await db.omdbCache.clear();
-  });
+  await db.transaction(
+    'rw',
+    db.entries,
+    db.yearNotes,
+    db.omdbCache,
+    db.bookCoverCache,
+    async () => {
+      await db.entries.clear();
+      await db.yearNotes.clear();
+      await db.omdbCache.clear();
+      await db.bookCoverCache.clear();
+    }
+  );
 }
 
 export async function addSampleEntries(entries: Entry[]): Promise<number> {
