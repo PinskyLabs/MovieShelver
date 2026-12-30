@@ -1,6 +1,6 @@
 export type EntryType = 'movie' | 'tv' | 'book';
 
-export type ProviderId = 'tmdb' | 'omdb' | 'tvmaze' | 'openlibrary';
+export type ProviderId = 'omdb' | 'openlibrary';
 
 export type EntrySource = ProviderId | 'manual';
 
@@ -15,7 +15,7 @@ export interface Entry {
   type: EntryType;
   title: string;
   posterUrl?: string;
-  externalId: string;
+  externalId: string; // imdbId for OMDb entries, ol-{workKey} for Open Library
   source: EntrySource;
   releaseYear?: string;
   creator?: string;
@@ -26,13 +26,39 @@ export interface Entry {
   createdAt: string; // ISO timestamp
   updatedAt: string; // ISO timestamp
 
-  // Metadata details (stored locally for offline viewing)
-  runtimeMinutes?: number; // movies (and episode runtime for TV if provided)
-  totalSeasons?: number; // tv (regular seasons only, excluding Specials)
+  // Set by migration when a legacy entry needs OMDb resolution
+  needsRefresh?: boolean;
+
+  // User-selected watch/read language
+  watchedLanguage?: string;
+
+  // Shared metadata (stored locally for offline viewing)
+  runtimeMinutes?: number; // movies (and episode runtime for TV)
+  totalSeasons?: number; // tv
   totalEpisodes?: number; // tv
   pageCount?: number; // books
   languages?: string[]; // full language names, original language first
   watchedSeasons?: number[]; // tv: selected season numbers e.g. [1, 2, 3]
+
+  // Movie & TV detail fields (OMDb ?i={imdbID}&plot=full)
+  imdbId?: string;
+  plot?: string;
+  director?: string;
+  writers?: string[];
+  actors?: string[];
+  genres?: string[];
+  imdbRating?: string;
+  imdbVotes?: string;
+
+  // Book detail fields (Open Library work, editions, ratings)
+  description?: string;
+  publisher?: string;
+  isbn?: string;
+  subjects?: string[]; // top 5
+  olRating?: number;
+  olRatingCount?: number;
+  authors?: string[];
+  olWorkKey?: string;
 }
 
 export interface EntryDetails {
@@ -46,6 +72,33 @@ export interface EntryDetails {
   languages?: string[];
   source?: ProviderId;
   externalId?: string;
+
+  // Movie & TV rich details
+  imdbId?: string;
+  title?: string;
+  plot?: string;
+  director?: string;
+  writers?: string[];
+  actors?: string[];
+  genres?: string[];
+  imdbRating?: string;
+  imdbVotes?: string;
+
+  // Book rich details
+  description?: string;
+  publisher?: string;
+  isbn?: string;
+  subjects?: string[];
+  olRating?: number;
+  olRatingCount?: number;
+  authors?: string[];
+  olWorkKey?: string;
+}
+
+export interface OmdbCacheRecord {
+  imdbId: string;
+  data: EntryDetails;
+  cachedAt: string; // ISO timestamp
 }
 
 export interface YearNote {
@@ -65,6 +118,8 @@ export interface Suggestion {
   totalEpisodes?: number;
   pageCount?: number;
   languages?: string[];
+  imdbId?: string;
+  olWorkKey?: string;
 }
 
 export interface BackupPayload {

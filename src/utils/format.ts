@@ -1,4 +1,44 @@
-import { CONFIG } from '../config';
+export const COMMON_WORLD_LANGUAGES: readonly string[] = [
+  'English',
+  'Hindi',
+  'Bengali',
+  'Tamil',
+  'Telugu',
+  'Malayalam',
+  'Kannada',
+  'Marathi',
+  'Spanish',
+  'French',
+  'German',
+  'Japanese',
+  'Korean',
+  'Mandarin',
+  'Italian',
+  'Portuguese',
+  'Russian',
+  'Arabic',
+  'Gujarati',
+  'Punjabi',
+  'Urdu',
+  'Cantonese',
+  'Dutch',
+  'Swedish',
+  'Norwegian',
+  'Danish',
+  'Finnish',
+  'Polish',
+  'Turkish',
+  'Greek',
+  'Hebrew',
+  'Persian',
+  'Thai',
+  'Vietnamese',
+  'Indonesian',
+  'Czech',
+  'Hungarian',
+  'Romanian',
+  'Ukrainian',
+];
 
 const LANGUAGE_CODE_MAP: Record<string, string> = {
   // Open Library 3-letter ISO 639-2 / 639-3 codes
@@ -12,8 +52,10 @@ const LANGUAGE_CODE_MAP: Record<string, string> = {
   por: 'Portuguese',
   rus: 'Russian',
   jpn: 'Japanese',
-  chi: 'Chinese',
-  zho: 'Chinese',
+  chi: 'Mandarin',
+  zho: 'Mandarin',
+  cmn: 'Mandarin',
+  yue: 'Cantonese',
   kor: 'Korean',
   hin: 'Hindi',
   mar: 'Marathi',
@@ -59,7 +101,7 @@ const LANGUAGE_CODE_MAP: Record<string, string> = {
   pt: 'Portuguese',
   ru: 'Russian',
   ja: 'Japanese',
-  zh: 'Chinese',
+  zh: 'Mandarin',
   ko: 'Korean',
   hi: 'Hindi',
   mr: 'Marathi',
@@ -108,7 +150,6 @@ export function resolveLanguageName(codeOrName: string): string {
   const trimmed = codeOrName.trim();
   if (!trimmed) return '';
 
-  // Already a full language name (e.g. "English" or "Japanese")
   if (trimmed.length > 3) {
     return trimmed;
   }
@@ -146,9 +187,9 @@ export function dedupeLanguages(names: string[]): string[] {
   return result;
 }
 
-export function formatRuntime(minutes?: number): string {
+export function formatRuntime(minutes?: number): string | undefined {
   if (!minutes || minutes <= 0 || !Number.isFinite(minutes)) {
-    return 'Not available';
+    return undefined;
   }
   const rounded = Math.round(minutes);
   const hours = Math.floor(rounded / 60);
@@ -158,27 +199,94 @@ export function formatRuntime(minutes?: number): string {
   return `${hours}h ${mins}m`;
 }
 
-export function formatLanguages(languages?: string[]): string {
+export function formatLanguages(languages?: string[]): string | undefined {
   if (!languages || languages.length === 0) {
-    return 'Not available';
+    return undefined;
   }
   const cleaned = dedupeLanguages(languages);
-  if (cleaned.length === 0) return 'Not available';
+  if (cleaned.length === 0) return undefined;
   return cleaned.join(', ');
+}
+
+export function formatCompactNumber(value?: number | string): string | undefined {
+  if (value === undefined || value === null) return undefined;
+  const numeric =
+    typeof value === 'number'
+      ? value
+      : Number(String(value).replace(/,/g, '').trim());
+  if (!Number.isFinite(numeric) || numeric <= 0) return undefined;
+
+  if (numeric >= 1_000_000) {
+    const scaled = numeric / 1_000_000;
+    return `${scaled >= 10 ? scaled.toFixed(0) : scaled.toFixed(1).replace(/\.0$/, '')}M`;
+  }
+  if (numeric >= 1_000) {
+    const scaled = numeric / 1_000;
+    return `${scaled >= 10 ? scaled.toFixed(0) : scaled.toFixed(1).replace(/\.0$/, '')}K`;
+  }
+  return String(Math.round(numeric));
+}
+
+export function formatImdbRatingText(rating?: string, votes?: string): string | undefined {
+  const cleanRating = rating?.trim();
+  if (!cleanRating || cleanRating.toUpperCase() === 'N/A') return undefined;
+  const compactVotes = formatCompactNumber(votes);
+  return compactVotes
+    ? `${cleanRating} / 10 · ${compactVotes} votes`
+    : `${cleanRating} / 10`;
+}
+
+export function formatOpenLibraryRatingText(
+  rating?: number,
+  count?: number
+): string | undefined {
+  if (typeof rating !== 'number' || !Number.isFinite(rating) || rating <= 0) {
+    return undefined;
+  }
+  const formattedRating = rating.toFixed(1);
+  const compactCount = formatCompactNumber(count);
+  return compactCount
+    ? `${formattedRating} / 5 · ${compactCount} ${count === 1 ? 'rating' : 'ratings'}`
+    : `${formattedRating} / 5`;
+}
+
+/**
+ * Formats OMDb year strings for TV series cleanly:
+ * - "2008–2013" or "2008-2013" -> "2008–2013"
+ * - "2008–" or "2008-" -> "2008–"
+ * - "2024" -> "2024"
+ */
+export function formatYearDisplay(raw?: string): string | undefined {
+  if (!raw) return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.toUpperCase() === 'N/A') return undefined;
+  const rangeMatch = /^(\d{4})\s*[-–—]\s*(\d{4})?$/.exec(trimmed);
+  if (rangeMatch) {
+    const start = rangeMatch[1];
+    const end = rangeMatch[2];
+    return end ? `${start}–${end}` : `${start}–`;
+  }
+  const singleMatch = /(\d{4})/.exec(trimmed);
+  return singleMatch ? singleMatch[1] : trimmed;
+}
+
+export function isLegacyBlockedPosterUrl(url?: string): boolean {
+  if (!url) return false;
+  return url.toLowerCase().includes('image.tmdb.org');
 }
 
 export function normalizePosterUrl(url?: string): string | undefined {
   if (!url) return undefined;
   let trimmed = url.trim();
-  if (!trimmed) return undefined;
+  if (!trimmed || trimmed.toUpperCase() === 'N/A') return undefined;
+
+  // Never serve legacy blocked poster URLs
+  if (trimmed.startsWith('/') || isLegacyBlockedPosterUrl(trimmed)) {
+    return undefined;
+  }
 
   if (trimmed.startsWith('http://')) {
     trimmed = `https://${trimmed.slice('http://'.length)}`;
-  }
-
-  // TMDB relative poster path safety net
-  if (trimmed.startsWith('/')) {
-    return `${CONFIG.TMDB_IMAGE_BASE_URL}${trimmed}`;
   }
 
   // Open Library covers should always include default=false so missing covers return 404

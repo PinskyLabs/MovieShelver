@@ -3,7 +3,7 @@ import { Directory, Encoding, Filesystem } from '@capacitor/filesystem';
 import { Share } from '@capacitor/share';
 import type { BackupPayload, Entry, EntrySource, EntryType, YearNote } from '../types';
 import { toLocalISODate } from './date';
-import { dedupeLanguages, normalizePosterUrl } from './format';
+import { dedupeLanguages, isLegacyBlockedPosterUrl, normalizePosterUrl } from './format';
 
 export async function exportBackupFile(payload: BackupPayload): Promise<'shared' | 'downloaded'> {
   const json = JSON.stringify(payload, null, 2);
@@ -42,7 +42,6 @@ export async function exportBackupFile(payload: BackupPayload): Promise<'shared'
 }
 
 const VALID_TYPES = new Set<EntryType>(['movie', 'tv', 'book']);
-const VALID_SOURCES = new Set<EntrySource>(['tmdb', 'omdb', 'tvmaze', 'openlibrary', 'manual']);
 
 function isValidEntry(value: unknown): value is Entry {
   if (!value || typeof value !== 'object') return false;
@@ -60,6 +59,27 @@ function toPositiveInt(value: unknown): number | undefined {
   return Math.round(value);
 }
 
+function toPositiveNumber(value: unknown): number | undefined {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) return undefined;
+  return value;
+}
+
+function toNonEmptyString(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim();
+  return trimmed ? trimmed : undefined;
+}
+
+function toStringArray(value: unknown, limit?: number): string[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const cleaned = value
+    .filter((item): item is string => typeof item === 'string')
+    .map((item) => item.trim())
+    .filter(Boolean);
+  if (cleaned.length === 0) return undefined;
+  return limit ? cleaned.slice(0, limit) : cleaned;
+}
+
 function normalizeSeasons(value: unknown): number[] | undefined {
   if (!Array.isArray(value)) return undefined;
   const cleaned = Array.from(
@@ -73,42 +93,95 @@ function normalizeSeasons(value: unknown): number[] | undefined {
   return cleaned.length > 0 ? cleaned : undefined;
 }
 
+function normalizeImdbId(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim();
+  if (/^tt\d+$/i.test(trimmed)) return trimmed;
+  if (trimmed.startsWith('omdb-')) {
+    const id = trimmed.slice('omdb-'.length).trim();
+    if (/^tt\d+$/i.test(id)) return id;
+  }
+  return undefined;
+}
+
 function normalizeEntry(raw: Entry): Entry {
   const now = new Date().toISOString();
-  const source: EntrySource = VALID_SOURCES.has(raw.source) ? raw.source : 'manual';
-  const rawLanguages = Array.isArray(raw.languages)
-    ? raw.languages.filter((item): item is string => typeof item === 'string')
-    : undefined;
+  const rawSource = String((raw as unknown as Record<string, unknown>).source ?? 'manual');
+  const rawPoster = typeof raw.posterUrl === 'string' ? raw.posterUrl : undefined;
+  const hadLegacyPoster = isLegacyBlockedPosterUrl(rawPoster);
+  let imdbId = normalizeImdbId(raw.imdbId) ?? normalizeImdbId(raw.externalId);
+  let source: EntrySource = 'manual';
+  let externalId = typeof raw.externalId === 'string' ? raw.externalId.trim() : '';
+  let needsRefresh = Boolean(raw.needsRefresh);
+
+  if (rawSource === 'openlibrary') {
+    source = 'openlibrary';
+  } else if (rawSource === 'omdb') {
+    source = 'omdb';
+    if (imdbId) {
+      externalId = imdbId;
+    } else if (hadLegacyPoster) {
+      needsRefresh = true;
+    }
+  } else if (raw.type !== 'book' && (rawSource !== 'manual' || hadLegacyPoster)) {
+    // Migrate any legacy non-OMDb movie/TV backup record to OMDb safely
+    source = 'omdb';
+    if (imdbId) {
+      externalId = imdbId;
+      if (hadLegacyPoster) needsRefresh = true;
+    } else {
+      externalId = '';
+      needsRefresh = true;
+    }
+  } else {
+    source = 'manual';
+    if (imdbId) {
+      externalId = imdbId;
+    }
+  }
+
+  const rawLanguages = toStringArray(raw.languages);
   const languages = rawLanguages ? dedupeLanguages(rawLanguages) : undefined;
 
   return {
     id: raw.id.trim(),
     type: raw.type,
     title: raw.title.trim(),
-    posterUrl:
-      typeof raw.posterUrl === 'string' && raw.posterUrl.trim()
-        ? normalizePosterUrl(raw.posterUrl)
-        : undefined,
-    externalId: typeof raw.externalId === 'string' ? raw.externalId : '',
+    posterUrl: normalizePosterUrl(rawPoster),
+    externalId,
     source,
-    releaseYear:
-      typeof raw.releaseYear === 'string' && raw.releaseYear.trim()
-        ? raw.releaseYear.trim()
-        : undefined,
-    creator:
-      typeof raw.creator === 'string' && raw.creator.trim() ? raw.creator.trim() : undefined,
+    releaseYear: toNonEmptyString(raw.releaseYear),
+    creator: toNonEmptyString(raw.creator),
     rating: Math.min(5, Math.max(1, Math.round(raw.rating))),
     rewatchable: Boolean(raw.rewatchable),
     remarks: typeof raw.remarks === 'string' ? raw.remarks : '',
     consumedAt: raw.consumedAt.slice(0, 10),
     createdAt: typeof raw.createdAt === 'string' ? raw.createdAt : now,
     updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : now,
+    needsRefresh: needsRefresh || undefined,
+    watchedLanguage: toNonEmptyString(raw.watchedLanguage),
     runtimeMinutes: toPositiveInt(raw.runtimeMinutes),
     totalSeasons: toPositiveInt(raw.totalSeasons),
     totalEpisodes: toPositiveInt(raw.totalEpisodes),
     pageCount: toPositiveInt(raw.pageCount),
     languages: languages && languages.length > 0 ? languages : undefined,
     watchedSeasons: normalizeSeasons(raw.watchedSeasons),
+    imdbId,
+    plot: toNonEmptyString(raw.plot),
+    director: toNonEmptyString(raw.director),
+    writers: toStringArray(raw.writers),
+    actors: toStringArray(raw.actors),
+    genres: toStringArray(raw.genres),
+    imdbRating: toNonEmptyString(raw.imdbRating),
+    imdbVotes: toNonEmptyString(raw.imdbVotes),
+    description: toNonEmptyString(raw.description),
+    publisher: toNonEmptyString(raw.publisher),
+    isbn: toNonEmptyString(raw.isbn),
+    subjects: toStringArray(raw.subjects, 5),
+    olRating: toPositiveNumber(raw.olRating),
+    olRatingCount: toPositiveInt(raw.olRatingCount),
+    authors: toStringArray(raw.authors),
+    olWorkKey: toNonEmptyString(raw.olWorkKey),
   };
 }
 

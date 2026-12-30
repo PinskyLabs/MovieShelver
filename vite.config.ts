@@ -59,38 +59,10 @@ export default defineConfig(() => {
           clientsClaim: true,
           runtimeCaching: [
             {
-              urlPattern: /^https:\/\/image\.tmdb\.org\/.*/i,
-              handler: 'CacheFirst',
-              options: {
-                cacheName: 'tmdb-posters-v2',
-                expiration: {
-                  maxEntries: 300,
-                  maxAgeSeconds: 60 * 60 * 24 * 60,
-                },
-                cacheableResponse: {
-                  statuses: [0, 200],
-                },
-              },
-            },
-            {
               urlPattern: /^https:\/\/m\.media-amazon\.com\/.*/i,
               handler: 'CacheFirst',
               options: {
                 cacheName: 'omdb-posters-v1',
-                expiration: {
-                  maxEntries: 300,
-                  maxAgeSeconds: 60 * 60 * 24 * 60,
-                },
-                cacheableResponse: {
-                  statuses: [0, 200],
-                },
-              },
-            },
-            {
-              urlPattern: /^https:\/\/static\.tvmaze\.com\/.*/i,
-              handler: 'CacheFirst',
-              options: {
-                cacheName: 'tvmaze-posters-v1',
                 expiration: {
                   maxEntries: 300,
                   maxAgeSeconds: 60 * 60 * 24 * 60,

@@ -5,10 +5,19 @@ interface BottomSheetProps {
   open: boolean;
   onClose: () => void;
   title?: string;
+  fullHeight?: boolean;
+  header?: ReactNode;
   children: ReactNode;
 }
 
-export function BottomSheet({ open, onClose, title, children }: BottomSheetProps) {
+export function BottomSheet({
+  open,
+  onClose,
+  title,
+  fullHeight = false,
+  header,
+  children,
+}: BottomSheetProps) {
   useEffect(() => {
     if (!open) return;
 
@@ -47,14 +56,20 @@ export function BottomSheet({ open, onClose, title, children }: BottomSheetProps
 
       {/* Sheet container constrained to phone-width shell */}
       <div
-        className="animate-sheet-up relative z-10 flex max-h-[90dvh] w-full flex-col rounded-t-[24px] bg-surface text-ink shadow-[0_-10px_40px_rgba(0,0,0,0.16)] dark:bg-surface-dark dark:text-ink-dark dark:shadow-[0_-12px_40px_rgba(0,0,0,0.45)]"
+        className={`animate-sheet-up relative z-10 flex w-full flex-col rounded-t-[24px] bg-surface text-ink shadow-[0_-10px_40px_rgba(0,0,0,0.16)] dark:bg-surface-dark dark:text-ink-dark dark:shadow-[0_-12px_40px_rgba(0,0,0,0.45)] ${
+          fullHeight
+            ? 'h-[calc(100dvh-env(safe-area-inset-top,0px)-8px)] max-h-[100dvh]'
+            : 'max-h-[90dvh]'
+        }`}
         style={{ maxWidth: `${CONFIG.MAX_APP_WIDTH_PX}px` }}
       >
-        <div className="flex shrink-0 justify-center pt-3 pb-1">
+        <div className="flex shrink-0 justify-center pt-2.5 pb-1">
           <div className="h-1 w-10 rounded-full bg-[#D8D2C8] dark:bg-[#3F3A33]" />
         </div>
 
-        <div className="overflow-y-auto overscroll-contain px-5 pt-2 pb-[calc(env(safe-area-inset-bottom,0px)+1.5rem)]">
+        {header && <div className="shrink-0">{header}</div>}
+
+        <div className="flex-1 overflow-y-auto overscroll-contain px-5 pt-2 pb-[calc(env(safe-area-inset-bottom,0px)+1.75rem)]">
           {children}
         </div>
       </div>

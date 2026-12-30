@@ -1,28 +1,19 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import {
-  Check,
-  ChevronDown,
-  ChevronUp,
-  Loader2,
-  Minus,
-  Plus,
-  WifiOff,
-  X,
-} from 'lucide-react';
+import { Check, Loader2, Minus, Plus, WifiOff, X } from 'lucide-react';
 import {
   fetchEntryDetails,
   fetchSuggestions,
-  getActiveProviders,
   getProviderLabel,
-  TMDB_UNAVAILABLE_MESSAGE,
+  OMDB_MISSING_KEY_MESSAGE,
 } from '../api/suggestions';
 import { CONFIG } from '../config';
-import type { Entry, EntrySource, EntryType, ProviderId, Suggestion } from '../types';
-import { dedupeLanguages, normalizePosterUrl } from '../utils/format';
+import type { Entry, EntryDetails, EntrySource, EntryType, Suggestion } from '../types';
+import { normalizePosterUrl } from '../utils/format';
 import { getRewatchableLabel } from '../utils/summary';
 import { generateId } from '../utils/uuid';
 import { Chips, type ChipOption } from '../components/Chips';
 import { ConfirmDialog } from '../components/ConfirmDialog';
+import { LanguageSelect } from '../components/LanguageSelect';
 import { PosterImage } from '../components/PosterImage';
 import { StarRatingInput } from '../components/StarRating';
 
@@ -41,22 +32,6 @@ interface RecordPageProps {
   onSave: (entry: Entry, isEdit: boolean) => Promise<void>;
   onCancel: () => void;
   registerCloseGuard: (guard: () => void) => void;
-}
-
-function parsePositiveIntInput(value: string): number | undefined {
-  const num = Number(value.trim());
-  if (!Number.isFinite(num) || num <= 0) return undefined;
-  return Math.round(num);
-}
-
-function parseLanguagesInput(value: string): string[] | undefined {
-  const parts = value
-    .split(',')
-    .map((p) => p.trim())
-    .filter(Boolean);
-  if (parts.length === 0) return undefined;
-  const cleaned = dedupeLanguages(parts);
-  return cleaned.length > 0 ? cleaned : undefined;
 }
 
 export function RecordPage({
@@ -80,23 +55,47 @@ export function RecordPage({
   const [creator, setCreator] = useState<string | undefined>(editingEntry?.creator);
   const [rating, setRating] = useState<number>(editingEntry?.rating ?? 0);
   const [rewatchable, setRewatchable] = useState<boolean>(editingEntry?.rewatchable ?? false);
+  const [watchedLanguage, setWatchedLanguage] = useState<string>(
+    editingEntry?.watchedLanguage ?? editingEntry?.languages?.[0] ?? ''
+  );
   const [consumedAt, setConsumedAt] = useState<string>(editingEntry?.consumedAt ?? todayISO);
   const [remarks, setRemarks] = useState<string>(editingEntry?.remarks ?? '');
 
-  // Metadata details state
-  const [runtimeInput, setRuntimeInput] = useState<string>(
-    editingEntry?.runtimeMinutes ? String(editingEntry.runtimeMinutes) : ''
+  // Stored rich metadata (fetched automatically, never asks for runtime)
+  const [titleLanguages, setTitleLanguages] = useState<string[]>(editingEntry?.languages ?? []);
+  const [fetchedDetails, setFetchedDetails] = useState<EntryDetails | null>(() =>
+    editingEntry
+      ? {
+          posterUrl: editingEntry.posterUrl,
+          releaseYear: editingEntry.releaseYear,
+          creator: editingEntry.creator,
+          runtimeMinutes: editingEntry.runtimeMinutes,
+          totalSeasons: editingEntry.totalSeasons,
+          totalEpisodes: editingEntry.totalEpisodes,
+          pageCount: editingEntry.pageCount,
+          languages: editingEntry.languages,
+          imdbId: editingEntry.imdbId,
+          plot: editingEntry.plot,
+          director: editingEntry.director,
+          writers: editingEntry.writers,
+          actors: editingEntry.actors,
+          genres: editingEntry.genres,
+          imdbRating: editingEntry.imdbRating,
+          imdbVotes: editingEntry.imdbVotes,
+          description: editingEntry.description,
+          publisher: editingEntry.publisher,
+          isbn: editingEntry.isbn,
+          subjects: editingEntry.subjects,
+          olRating: editingEntry.olRating,
+          olRatingCount: editingEntry.olRatingCount,
+          authors: editingEntry.authors,
+          olWorkKey: editingEntry.olWorkKey,
+        }
+      : null
   );
-  const [pageCountInput, setPageCountInput] = useState<string>(
-    editingEntry?.pageCount ? String(editingEntry.pageCount) : ''
-  );
+
+  // TV seasons state
   const [totalSeasons, setTotalSeasons] = useState<number | undefined>(editingEntry?.totalSeasons);
-  const [totalEpisodesInput, setTotalEpisodesInput] = useState<string>(
-    editingEntry?.totalEpisodes ? String(editingEntry.totalEpisodes) : ''
-  );
-  const [languagesInput, setLanguagesInput] = useState<string>(
-    editingEntry?.languages?.join(', ') ?? ''
-  );
   const [watchedSeasons, setWatchedSeasons] = useState<number[]>(
     editingEntry?.watchedSeasons ? [...editingEntry.watchedSeasons].sort((a, b) => a - b) : []
   );
@@ -107,21 +106,15 @@ export function RecordPage({
         : 1)
   );
   const [loadingSeasons, setLoadingSeasons] = useState<boolean>(false);
-  const [detailsExpanded, setDetailsExpanded] = useState<boolean>(Boolean(editingEntry));
 
-  // Suggestion search & fallback state
+  // Suggestion search state
   const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [isSearching, setIsSearching] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
-  const [activeBackupProvider, setActiveBackupProvider] = useState<ProviderId | null>(() => {
-    const active = getActiveProviders();
-    if (initialType === 'movie' && active.movie !== 'tmdb') return active.movie;
-    if (initialType === 'tv' && active.tv !== 'tmdb') return active.tv;
-    return null;
-  });
   const [hasSearched, setHasSearched] = useState(false);
   const skipNextSearchRef = useRef<boolean>(Boolean(editingEntry));
+  const userTouchedLanguageRef = useRef<boolean>(Boolean(editingEntry?.watchedLanguage));
 
   // Validation & dialog state
   const [validationErrors, setValidationErrors] = useState<{
@@ -140,13 +133,10 @@ export function RecordPage({
       title: editingEntry?.title ?? '',
       rating: editingEntry?.rating ?? 0,
       rewatchable: editingEntry?.rewatchable ?? false,
+      watchedLanguage: editingEntry?.watchedLanguage ?? editingEntry?.languages?.[0] ?? '',
       consumedAt: editingEntry?.consumedAt ?? todayISO,
       remarks: editingEntry?.remarks ?? '',
       posterUrl: editingEntry?.posterUrl ?? '',
-      runtimeInput: editingEntry?.runtimeMinutes ? String(editingEntry.runtimeMinutes) : '',
-      pageCountInput: editingEntry?.pageCount ? String(editingEntry.pageCount) : '',
-      totalEpisodesInput: editingEntry?.totalEpisodes ? String(editingEntry.totalEpisodes) : '',
-      languagesInput: editingEntry?.languages?.join(', ') ?? '',
       watchedSeasonsKey: (editingEntry?.watchedSeasons ?? []).slice().sort((a, b) => a - b).join(','),
     }),
     [editingEntry, initialType, todayISO]
@@ -159,13 +149,10 @@ export function RecordPage({
     title.trim() !== initialSnapshot.title.trim() ||
     rating !== initialSnapshot.rating ||
     rewatchable !== initialSnapshot.rewatchable ||
+    watchedLanguage.trim() !== initialSnapshot.watchedLanguage.trim() ||
     consumedAt !== initialSnapshot.consumedAt ||
     remarks !== initialSnapshot.remarks ||
     (posterUrl ?? '') !== initialSnapshot.posterUrl ||
-    runtimeInput !== initialSnapshot.runtimeInput ||
-    pageCountInput !== initialSnapshot.pageCountInput ||
-    totalEpisodesInput !== initialSnapshot.totalEpisodesInput ||
-    languagesInput !== initialSnapshot.languagesInput ||
     currentSeasonsKey !== initialSnapshot.watchedSeasonsKey;
 
   const attemptClose = () => {
@@ -179,18 +166,6 @@ export function RecordPage({
   useEffect(() => {
     registerCloseGuard(attemptClose);
   });
-
-  // Refresh backup indicator when switching between Movie / TV / Book
-  useEffect(() => {
-    const active = getActiveProviders();
-    if (type === 'movie' && active.movie !== 'tmdb') {
-      setActiveBackupProvider(active.movie);
-    } else if (type === 'tv' && active.tv !== 'tmdb') {
-      setActiveBackupProvider(active.tv);
-    } else {
-      setActiveBackupProvider(null);
-    }
-  }, [type]);
 
   // Close suggestions dropdown on outside tap
   useEffect(() => {
@@ -206,29 +181,67 @@ export function RecordPage({
     return () => document.removeEventListener('pointerdown', onPointerDown);
   }, []);
 
-  // When editing an existing TV series with an externalId and missing totalSeasons, fetch it
+  const applyFetchedDetails = (details: EntryDetails) => {
+    setFetchedDetails((prev) => ({
+      ...prev,
+      ...details,
+      posterUrl: details.posterUrl ?? prev?.posterUrl,
+      releaseYear: details.releaseYear ?? prev?.releaseYear,
+      creator: details.creator ?? prev?.creator,
+      runtimeMinutes: details.runtimeMinutes ?? prev?.runtimeMinutes,
+      totalSeasons: details.totalSeasons ?? prev?.totalSeasons,
+      totalEpisodes: details.totalEpisodes ?? prev?.totalEpisodes,
+      pageCount: details.pageCount ?? prev?.pageCount,
+      languages:
+        details.languages && details.languages.length > 0
+          ? details.languages
+          : prev?.languages,
+      imdbId: details.imdbId ?? prev?.imdbId,
+      plot: details.plot ?? prev?.plot,
+      director: details.director ?? prev?.director,
+      writers: details.writers ?? prev?.writers,
+      actors: details.actors ?? prev?.actors,
+      genres: details.genres ?? prev?.genres,
+      imdbRating: details.imdbRating ?? prev?.imdbRating,
+      imdbVotes: details.imdbVotes ?? prev?.imdbVotes,
+      description: details.description ?? prev?.description,
+      publisher: details.publisher ?? prev?.publisher,
+      isbn: details.isbn ?? prev?.isbn,
+      subjects: details.subjects ?? prev?.subjects,
+      olRating: details.olRating ?? prev?.olRating,
+      olRatingCount: details.olRatingCount ?? prev?.olRatingCount,
+      authors: details.authors ?? prev?.authors,
+      olWorkKey: details.olWorkKey ?? prev?.olWorkKey,
+    }));
+
+    if (details.imdbId) setExternalId(details.imdbId);
+    if (details.posterUrl) setPosterUrl((prev) => details.posterUrl ?? prev);
+    if (details.releaseYear) setReleaseYear(details.releaseYear);
+    if (details.creator) setCreator((prev) => prev ?? details.creator);
+    if (details.totalSeasons) {
+      setTotalSeasons(details.totalSeasons);
+      setManualSeasonCount(details.totalSeasons);
+    }
+    if (details.languages && details.languages.length > 0) {
+      setTitleLanguages(details.languages);
+      if (!userTouchedLanguageRef.current) {
+        setWatchedLanguage(details.languages[0]);
+      }
+    }
+  };
+
+  // When editing an existing TV series with an imdbId and missing totalSeasons, fetch from OMDb (cached)
   useEffect(() => {
     if (type !== 'tv' || !externalId.trim() || totalSeasons) return;
-    if (typeof navigator !== 'undefined' && !navigator.onLine) return;
 
     const controller = new AbortController();
     setLoadingSeasons(true);
-    void fetchEntryDetails('tv', externalId, title, controller.signal, releaseYear)
+    void fetchEntryDetails('tv', externalId, title, controller.signal, releaseYear, {
+      imdbId: fetchedDetails?.imdbId,
+    })
       .then((details) => {
         if (controller.signal.aborted || !details) return;
-        if (details.totalSeasons) {
-          setTotalSeasons(details.totalSeasons);
-          setManualSeasonCount(details.totalSeasons);
-        }
-        if (details.totalEpisodes && !totalEpisodesInput) {
-          setTotalEpisodesInput(String(details.totalEpisodes));
-        }
-        if (details.languages?.length && !languagesInput) {
-          setLanguagesInput(details.languages.join(', '));
-        }
-        if (details.posterUrl && !posterUrl) {
-          setPosterUrl(details.posterUrl);
-        }
+        applyFetchedDetails(details);
       })
       .catch(() => {})
       .finally(() => {
@@ -238,7 +251,9 @@ export function RecordPage({
     return () => controller.abort();
   }, [type, externalId]);
 
-  // Debounced live suggestion search with automatic provider fallback
+  const omdbKeyMissingForType = type !== 'book' && !CONFIG.OMDB_API_KEY;
+
+  // Debounced live suggestion search (OMDb for movies/TV after 3 chars, Open Library for books)
   useEffect(() => {
     if (skipNextSearchRef.current) {
       skipNextSearchRef.current = false;
@@ -246,7 +261,7 @@ export function RecordPage({
     }
 
     const query = title.trim();
-    if (!query) {
+    if (!query || omdbKeyMissingForType) {
       setSuggestions([]);
       setSearchError(null);
       setHasSearched(false);
@@ -256,19 +271,34 @@ export function RecordPage({
     }
 
     const controller = new AbortController();
-    setDropdownOpen(true);
-    setIsSearching(true);
+    if (type === 'book' || query.length >= CONFIG.OMDB_MIN_QUERY_LENGTH) {
+      setDropdownOpen(true);
+      setIsSearching(true);
+    } else {
+      setDropdownOpen(false);
+      setIsSearching(false);
+      setSuggestions([]);
+      setHasSearched(false);
+    }
     setSearchError(null);
 
     const timer = window.setTimeout(() => {
       void fetchSuggestions(type, query, controller.signal)
         .then((result) => {
           if (controller.signal.aborted) return;
+          if (result.tooShort) {
+            setSuggestions([]);
+            setSearchError(null);
+            setHasSearched(false);
+            setIsSearching(false);
+            setDropdownOpen(false);
+            return;
+          }
           setSuggestions(result.suggestions);
           setSearchError(result.message ?? null);
-          setActiveBackupProvider(result.usedFallback ? result.activeProvider : null);
           setHasSearched(true);
           setIsSearching(false);
+          setDropdownOpen(true);
         })
         .catch((err) => {
           if (err instanceof DOMException && err.name === 'AbortError') return;
@@ -283,7 +313,7 @@ export function RecordPage({
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [title, type]);
+  }, [title, type, omdbKeyMissingForType]);
 
   const handleTypeChange = (nextType: EntryType) => {
     if (nextType === type) return;
@@ -293,11 +323,11 @@ export function RecordPage({
     setSource('manual');
     setReleaseYear(undefined);
     setCreator(undefined);
-    setRuntimeInput('');
-    setPageCountInput('');
+    setFetchedDetails(null);
+    setTitleLanguages([]);
+    userTouchedLanguageRef.current = false;
+    setWatchedLanguage('');
     setTotalSeasons(undefined);
-    setTotalEpisodesInput('');
-    setLanguagesInput('');
     setWatchedSeasons([]);
     setManualSeasonCount(1);
     setSuggestions([]);
@@ -315,17 +345,22 @@ export function RecordPage({
       setPosterUrl(undefined);
       setReleaseYear(undefined);
       setCreator(undefined);
+      setFetchedDetails(null);
+      setTitleLanguages([]);
       setTotalSeasons(undefined);
-      setTotalEpisodesInput('');
       setWatchedSeasons([]);
     }
   };
 
   const handleSelectSuggestion = (item: Suggestion) => {
     skipNextSearchRef.current = true;
+    userTouchedLanguageRef.current = false;
+    const resolvedExternalId =
+      item.source === 'omdb' ? item.imdbId ?? item.externalId : item.externalId;
+
     setTitle(item.title);
     setPosterUrl(normalizePosterUrl(item.posterUrl));
-    setExternalId(item.externalId);
+    setExternalId(resolvedExternalId);
     setSource(item.source);
     setReleaseYear(item.releaseYear);
     setCreator(item.creator);
@@ -335,53 +370,47 @@ export function RecordPage({
     setSearchError(null);
     setValidationErrors((prev) => ({ ...prev, title: undefined, seasons: undefined }));
 
-    if (item.runtimeMinutes) setRuntimeInput(String(item.runtimeMinutes));
-    if (item.pageCount) setPageCountInput(String(item.pageCount));
-    if (item.languages?.length) setLanguagesInput(item.languages.join(', '));
-    if (item.totalSeasons) {
-      setTotalSeasons(item.totalSeasons);
-      setManualSeasonCount(item.totalSeasons);
-    }
-    if (item.totalEpisodes) {
-      setTotalEpisodesInput(String(item.totalEpisodes));
+    setFetchedDetails({
+      posterUrl: normalizePosterUrl(item.posterUrl),
+      releaseYear: item.releaseYear,
+      creator: item.creator,
+      runtimeMinutes: item.runtimeMinutes,
+      totalSeasons: item.totalSeasons,
+      totalEpisodes: item.totalEpisodes,
+      pageCount: item.pageCount,
+      languages: item.languages,
+      imdbId: item.imdbId,
+      olWorkKey: item.olWorkKey,
+    });
+
+    if (item.languages?.length) {
+      setTitleLanguages(item.languages);
+      setWatchedLanguage(item.languages[0]);
+    } else {
+      setTitleLanguages([]);
+      setWatchedLanguage('');
     }
 
-    // Fetch rich details immediately after picking a suggestion (especially season list for TV)
     if (type === 'tv') {
       setWatchedSeasons([]);
       setTotalSeasons(undefined);
+      setManualSeasonCount(1);
       setLoadingSeasons(true);
-      void fetchEntryDetails('tv', item.externalId, item.title, undefined, item.releaseYear)
+      void fetchEntryDetails('tv', resolvedExternalId, item.title, undefined, item.releaseYear, {
+        imdbId: item.imdbId,
+      })
         .then((details) => {
-          if (!details) return;
-          if (details.totalSeasons) {
-            setTotalSeasons(details.totalSeasons);
-            setManualSeasonCount(details.totalSeasons);
-          }
-          if (details.totalEpisodes) {
-            setTotalEpisodesInput(String(details.totalEpisodes));
-          }
-          if (details.runtimeMinutes) {
-            setRuntimeInput(String(details.runtimeMinutes));
-          }
-          if (details.languages?.length) {
-            setLanguagesInput(details.languages.join(', '));
-          }
-          if (details.posterUrl) {
-            setPosterUrl(details.posterUrl);
-          }
+          if (details) applyFetchedDetails(details);
         })
         .catch(() => {})
         .finally(() => setLoadingSeasons(false));
-    } else if (type === 'movie' || type === 'book') {
-      void fetchEntryDetails(type, item.externalId, item.title, undefined, item.releaseYear)
+    } else {
+      void fetchEntryDetails(type, resolvedExternalId, item.title, undefined, item.releaseYear, {
+        imdbId: item.imdbId,
+        olWorkKey: item.olWorkKey,
+      })
         .then((details) => {
-          if (!details) return;
-          if (details.runtimeMinutes) setRuntimeInput(String(details.runtimeMinutes));
-          if (details.pageCount) setPageCountInput(String(details.pageCount));
-          if (details.languages?.length) setLanguagesInput(details.languages.join(', '));
-          if (details.posterUrl) setPosterUrl(details.posterUrl);
-          if (details.creator && !item.creator) setCreator(details.creator);
+          if (details) applyFetchedDetails(details);
         })
         .catch(() => {});
     }
@@ -393,10 +422,13 @@ export function RecordPage({
     setSource('manual');
     setReleaseYear(undefined);
     setCreator(undefined);
+    setFetchedDetails(null);
+    setTitleLanguages([]);
     setTotalSeasons(undefined);
     setWatchedSeasons([]);
   };
 
+  const showSeasonStepper = type === 'tv' && !totalSeasons;
   const effectiveSeasonCount =
     type === 'tv' ? Math.max(1, totalSeasons ?? manualSeasonCount) : 0;
 
@@ -454,77 +486,132 @@ export function RecordPage({
 
     setSaving(true);
     try {
-      let finalPosterUrl = normalizePosterUrl(posterUrl);
-      let finalReleaseYear = releaseYear;
-      let finalCreator = creator;
-      let finalRuntime = parsePositiveIntInput(runtimeInput);
-      let finalPageCount = parsePositiveIntInput(pageCountInput);
-      let finalTotalSeasons = type === 'tv' ? totalSeasons ?? manualSeasonCount : undefined;
-      let finalTotalEpisodes =
-        type === 'tv' ? parsePositiveIntInput(totalEpisodesInput) : undefined;
-      let finalLanguages = parseLanguagesInput(languagesInput);
+      let merged: EntryDetails = { ...fetchedDetails };
 
       const needsFetch =
         externalId.trim().length > 0 &&
-        (!finalLanguages?.length ||
-          (type === 'movie' && !finalRuntime) ||
-          (type === 'tv' && !totalSeasons) ||
-          (type === 'book' && !finalPageCount) ||
-          !finalPosterUrl);
+        (type === 'book'
+          ? !merged.description && !merged.olRating && !merged.publisher
+          : !merged.plot || !merged.runtimeMinutes || (type === 'tv' && !merged.totalSeasons));
 
-      if (needsFetch && (typeof navigator === 'undefined' || navigator.onLine)) {
+      if (needsFetch) {
         try {
-          const fetched = await fetchEntryDetails(
+          const latest = await fetchEntryDetails(
             type,
             externalId,
             title.trim(),
             undefined,
-            finalReleaseYear
+            releaseYear,
+            { imdbId: merged.imdbId, olWorkKey: merged.olWorkKey }
           );
-          if (fetched) {
-            if (!finalPosterUrl && fetched.posterUrl) finalPosterUrl = fetched.posterUrl;
-            if (!finalReleaseYear && fetched.releaseYear) finalReleaseYear = fetched.releaseYear;
-            if (!finalCreator && fetched.creator) finalCreator = fetched.creator;
-            if (!finalRuntime && fetched.runtimeMinutes) finalRuntime = fetched.runtimeMinutes;
-            if (!finalPageCount && fetched.pageCount) finalPageCount = fetched.pageCount;
-            if (type === 'tv' && fetched.totalSeasons) finalTotalSeasons = fetched.totalSeasons;
-            if (!finalTotalEpisodes && fetched.totalEpisodes) {
-              finalTotalEpisodes = fetched.totalEpisodes;
-            }
-            if (!finalLanguages?.length && fetched.languages?.length) {
-              finalLanguages = fetched.languages;
-            }
+          if (latest) {
+            merged = {
+              ...merged,
+              ...latest,
+              posterUrl: latest.posterUrl ?? merged.posterUrl,
+              releaseYear: latest.releaseYear ?? merged.releaseYear,
+              creator: latest.creator ?? merged.creator,
+              runtimeMinutes: latest.runtimeMinutes ?? merged.runtimeMinutes,
+              totalSeasons: latest.totalSeasons ?? merged.totalSeasons,
+              totalEpisodes: latest.totalEpisodes ?? merged.totalEpisodes,
+              pageCount: latest.pageCount ?? merged.pageCount,
+              languages:
+                latest.languages && latest.languages.length > 0
+                  ? latest.languages
+                  : merged.languages,
+              imdbId: latest.imdbId ?? merged.imdbId,
+              plot: latest.plot ?? merged.plot,
+              director: latest.director ?? merged.director,
+              writers: latest.writers ?? merged.writers,
+              actors: latest.actors ?? merged.actors,
+              genres: latest.genres ?? merged.genres,
+              imdbRating: latest.imdbRating ?? merged.imdbRating,
+              imdbVotes: latest.imdbVotes ?? merged.imdbVotes,
+              description: latest.description ?? merged.description,
+              publisher: latest.publisher ?? merged.publisher,
+              isbn: latest.isbn ?? merged.isbn,
+              subjects: latest.subjects ?? merged.subjects,
+              olRating: latest.olRating ?? merged.olRating,
+              olRatingCount: latest.olRatingCount ?? merged.olRatingCount,
+              authors: latest.authors ?? merged.authors,
+              olWorkKey: latest.olWorkKey ?? merged.olWorkKey,
+            };
           }
         } catch {
           // Never block saving if detail fetch fails
         }
       }
 
+      const finalLanguages =
+        merged.languages && merged.languages.length > 0
+          ? merged.languages
+          : titleLanguages.length > 0
+            ? titleLanguages
+            : undefined;
+
+      const finalWatchedLanguage =
+        watchedLanguage.trim() || finalLanguages?.[0] || undefined;
+
+      const finalImdbId = type === 'book' ? undefined : merged.imdbId;
+      const finalSource: EntrySource =
+        type === 'book'
+          ? source === 'openlibrary'
+            ? 'openlibrary'
+            : 'manual'
+          : finalImdbId || source === 'omdb'
+            ? 'omdb'
+            : 'manual';
+      const finalExternalId =
+        type === 'book' ? externalId : finalImdbId ?? externalId;
+
       const now = new Date().toISOString();
       const entry: Entry = {
         id: editingEntry?.id ?? generateId(),
         type,
         title: title.trim(),
-        posterUrl: finalPosterUrl,
-        externalId,
-        source,
-        releaseYear: finalReleaseYear,
-        creator: finalCreator,
+        posterUrl: normalizePosterUrl(merged.posterUrl ?? posterUrl),
+        externalId: finalExternalId,
+        source: finalSource,
+        releaseYear: merged.releaseYear ?? releaseYear,
+        creator: merged.creator ?? creator,
         rating,
         rewatchable,
         remarks: remarks.trim(),
         consumedAt,
         createdAt: editingEntry?.createdAt ?? now,
         updatedAt: now,
-        runtimeMinutes: type === 'movie' ? finalRuntime : finalRuntime,
-        pageCount: type === 'book' ? finalPageCount : undefined,
-        totalSeasons: type === 'tv' ? finalTotalSeasons : undefined,
-        totalEpisodes: type === 'tv' ? finalTotalEpisodes : undefined,
+        needsRefresh: undefined,
+        watchedLanguage: finalWatchedLanguage,
+        runtimeMinutes: type === 'book' ? undefined : merged.runtimeMinutes,
+        pageCount: type === 'book' ? merged.pageCount : undefined,
+        totalSeasons:
+          type === 'tv' ? merged.totalSeasons ?? totalSeasons ?? manualSeasonCount : undefined,
+        totalEpisodes: type === 'tv' ? merged.totalEpisodes : undefined,
         languages: finalLanguages,
         watchedSeasons:
           type === 'tv'
             ? watchedSeasons.slice().sort((a, b) => a - b)
             : undefined,
+
+        // OMDb movie/TV fields
+        imdbId: finalImdbId,
+        plot: type === 'book' ? undefined : merged.plot,
+        director: type === 'book' ? undefined : merged.director,
+        writers: type === 'book' ? undefined : merged.writers,
+        actors: type === 'book' ? undefined : merged.actors,
+        genres: type === 'book' ? undefined : merged.genres,
+        imdbRating: type === 'book' ? undefined : merged.imdbRating,
+        imdbVotes: type === 'book' ? undefined : merged.imdbVotes,
+
+        // Open Library book fields
+        description: type === 'book' ? merged.description : undefined,
+        publisher: type === 'book' ? merged.publisher : undefined,
+        isbn: type === 'book' ? merged.isbn : undefined,
+        subjects: type === 'book' ? merged.subjects?.slice(0, 5) : undefined,
+        olRating: type === 'book' ? merged.olRating : undefined,
+        olRatingCount: type === 'book' ? merged.olRatingCount : undefined,
+        authors: type === 'book' ? merged.authors : undefined,
+        olWorkKey: type === 'book' ? merged.olWorkKey : undefined,
       };
 
       await onSave(entry, isEditing);
@@ -535,14 +622,13 @@ export function RecordPage({
 
   const namePlaceholder =
     type === 'movie'
-      ? 'Search or type a movie title'
+      ? 'Search or type a movie (e.g. Dune 2021)'
       : type === 'tv'
         ? 'Search or type a TV series title'
         : 'Search or type a book title';
 
-  const movieHasNoProviders =
-    type === 'movie' && CONFIG.TMDB_KEY_TYPE === 'missing' && !CONFIG.OMDB_API_KEY;
-  const isManualTvShow = type === 'tv' && !externalId.trim() && !totalSeasons;
+  const languageLabel = type === 'book' ? 'Read in (language)' : 'Watched in (language)';
+  const dateLabel = type === 'book' ? 'Read on' : 'Watched on';
 
   return (
     <div
@@ -596,19 +682,12 @@ export function RecordPage({
 
             {/* 2. Name with live suggestions */}
             <div ref={searchAreaRef} className="relative flex flex-col gap-2">
-              <div className="flex items-center justify-between gap-2">
-                <label
-                  htmlFor="entry-title-input"
-                  className="text-[13px] font-medium text-ink-muted dark:text-ink-muted-dark"
-                >
-                  Name
-                </label>
-                {activeBackupProvider && (
-                  <span className="text-[12px] text-ink-muted dark:text-ink-muted-dark">
-                    Using backup search ({getProviderLabel(activeBackupProvider)})
-                  </span>
-                )}
-              </div>
+              <label
+                htmlFor="entry-title-input"
+                className="text-[13px] font-medium text-ink-muted dark:text-ink-muted-dark"
+              >
+                Name
+              </label>
 
               <input
                 id="entry-title-input"
@@ -618,7 +697,11 @@ export function RecordPage({
                 value={title}
                 onChange={(e) => handleTitleChange(e.target.value)}
                 onFocus={() => {
-                  if (title.trim() && (suggestions.length > 0 || searchError || hasSearched)) {
+                  if (
+                    title.trim() &&
+                    !omdbKeyMissingForType &&
+                    (suggestions.length > 0 || searchError || hasSearched)
+                  ) {
                     setDropdownOpen(true);
                   }
                 }}
@@ -630,9 +713,9 @@ export function RecordPage({
                 }`}
               />
 
-              {movieHasNoProviders && (
+              {omdbKeyMissingForType && (
                 <p className="rounded-xl bg-[#F6ECE9] px-3 py-2 text-[12px] font-medium leading-[1.45] text-[#8E3830] dark:bg-[#332321] dark:text-[#EDABA5]">
-                  {TMDB_UNAVAILABLE_MESSAGE}
+                  {OMDB_MISSING_KEY_MESSAGE}
                 </p>
               )}
 
@@ -676,7 +759,7 @@ export function RecordPage({
               )}
 
               {/* Suggestions dropdown */}
-              {dropdownOpen && !movieHasNoProviders && (
+              {dropdownOpen && !omdbKeyMissingForType && (
                 <div
                   role="listbox"
                   aria-label="Title suggestions"
@@ -800,7 +883,7 @@ export function RecordPage({
                     </div>
                   ) : (
                     <>
-                      {isManualTvShow && (
+                      {showSeasonStepper && (
                         <div className="flex items-center justify-between gap-3 border-b border-hairline pb-3 dark:border-hairline-dark">
                           <span className="text-[13px] text-ink-muted dark:text-ink-muted-dark">
                             How many seasons does it have?
@@ -884,13 +967,26 @@ export function RecordPage({
               </span>
             </button>
 
-            {/* 5. Date */}
+            {/* 5. Watched in / Read in (language) */}
+            <LanguageSelect
+              id="entry-language-select"
+              label={languageLabel}
+              value={watchedLanguage}
+              onChange={(lang) => {
+                userTouchedLanguageRef.current = true;
+                setWatchedLanguage(lang);
+              }}
+              titleLanguages={titleLanguages}
+              placeholder={type === 'book' ? 'Select reading language' : 'Select audio language'}
+            />
+
+            {/* 6. Date */}
             <div className="flex flex-col gap-2">
               <label
                 htmlFor="entry-date-input"
                 className="text-[13px] font-medium text-ink-muted dark:text-ink-muted-dark"
               >
-                Watched / read on
+                {dateLabel}
               </label>
               <input
                 id="entry-date-input"
@@ -913,7 +1009,7 @@ export function RecordPage({
               )}
             </div>
 
-            {/* 6. Remarks */}
+            {/* 7. Remarks */}
             <div className="flex flex-col gap-2">
               <label
                 htmlFor="entry-remarks-input"
@@ -929,106 +1025,6 @@ export function RecordPage({
                 placeholder="A favorite scene, a line you want to remember, or how it felt…"
                 className="w-full resize-none rounded-2xl border border-hairline bg-surface px-4 py-3 text-[15px] leading-[1.55] text-ink placeholder:text-ink-muted/65 focus:border-accent focus:outline-none dark:border-hairline-dark dark:bg-surface-dark dark:text-ink-dark dark:placeholder:text-ink-muted-dark/55 dark:focus:border-accent-dark"
               />
-            </div>
-
-            {/* Optional manual details section */}
-            <div className="flex flex-col rounded-2xl border border-hairline bg-surface/65 dark:border-hairline-dark dark:bg-surface-dark/65">
-              <button
-                type="button"
-                onClick={() => setDetailsExpanded((prev) => !prev)}
-                className="flex min-h-[48px] w-full items-center justify-between px-4 text-left text-[13px] font-medium text-ink-muted dark:text-ink-muted-dark"
-              >
-                <span>Details (runtime, pages, language)</span>
-                {detailsExpanded ? (
-                  <ChevronUp className="h-4 w-4" aria-hidden="true" />
-                ) : (
-                  <ChevronDown className="h-4 w-4" aria-hidden="true" />
-                )}
-              </button>
-
-              {detailsExpanded && (
-                <div className="flex flex-col gap-3 border-t border-hairline px-4 pt-3.5 pb-4 dark:border-hairline-dark">
-                  {type === 'movie' && (
-                    <div className="flex flex-col gap-1.5">
-                      <label
-                        htmlFor="entry-runtime-input"
-                        className="text-[12px] text-ink-muted dark:text-ink-muted-dark"
-                      >
-                        Runtime (minutes)
-                      </label>
-                      <input
-                        id="entry-runtime-input"
-                        type="number"
-                        inputMode="numeric"
-                        min={1}
-                        value={runtimeInput}
-                        onChange={(e) => setRuntimeInput(e.target.value)}
-                        placeholder="e.g. 135"
-                        className="min-h-[44px] w-full rounded-xl border border-hairline bg-surface px-3 text-[14px] tabular-nums text-ink focus:border-accent focus:outline-none dark:border-hairline-dark dark:bg-surface-dark dark:text-ink-dark dark:focus:border-accent-dark"
-                      />
-                    </div>
-                  )}
-
-                  {type === 'tv' && (
-                    <div className="flex flex-col gap-1.5">
-                      <label
-                        htmlFor="entry-episodes-input"
-                        className="text-[12px] text-ink-muted dark:text-ink-muted-dark"
-                      >
-                        Total episodes (optional)
-                      </label>
-                      <input
-                        id="entry-episodes-input"
-                        type="number"
-                        inputMode="numeric"
-                        min={1}
-                        value={totalEpisodesInput}
-                        onChange={(e) => setTotalEpisodesInput(e.target.value)}
-                        placeholder="e.g. 24"
-                        className="min-h-[44px] w-full rounded-xl border border-hairline bg-surface px-3 text-[14px] tabular-nums text-ink focus:border-accent focus:outline-none dark:border-hairline-dark dark:bg-surface-dark dark:text-ink-dark dark:focus:border-accent-dark"
-                      />
-                    </div>
-                  )}
-
-                  {type === 'book' && (
-                    <div className="flex flex-col gap-1.5">
-                      <label
-                        htmlFor="entry-pages-input"
-                        className="text-[12px] text-ink-muted dark:text-ink-muted-dark"
-                      >
-                        Number of pages
-                      </label>
-                      <input
-                        id="entry-pages-input"
-                        type="number"
-                        inputMode="numeric"
-                        min={1}
-                        value={pageCountInput}
-                        onChange={(e) => setPageCountInput(e.target.value)}
-                        placeholder="e.g. 412"
-                        className="min-h-[44px] w-full rounded-xl border border-hairline bg-surface px-3 text-[14px] tabular-nums text-ink focus:border-accent focus:outline-none dark:border-hairline-dark dark:bg-surface-dark dark:text-ink-dark dark:focus:border-accent-dark"
-                      />
-                    </div>
-                  )}
-
-                  <div className="flex flex-col gap-1.5">
-                    <label
-                      htmlFor="entry-languages-input"
-                      className="text-[12px] text-ink-muted dark:text-ink-muted-dark"
-                    >
-                      Language(s), comma-separated
-                    </label>
-                    <input
-                      id="entry-languages-input"
-                      type="text"
-                      value={languagesInput}
-                      onChange={(e) => setLanguagesInput(e.target.value)}
-                      placeholder="e.g. English, French"
-                      className="min-h-[44px] w-full rounded-xl border border-hairline bg-surface px-3 text-[14px] text-ink focus:border-accent focus:outline-none dark:border-hairline-dark dark:bg-surface-dark dark:text-ink-dark dark:focus:border-accent-dark"
-                    />
-                  </div>
-                </div>
-              )}
             </div>
           </div>
 

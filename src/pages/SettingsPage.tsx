@@ -13,13 +13,8 @@ import {
   Upload,
   XCircle,
 } from 'lucide-react';
-import {
-  getActiveProviders,
-  getProviderLabel,
-  resetTmdbBreaker,
-  runConnectionTests,
-} from '../api/suggestions';
-import { CONFIG, getTmdbKeyTypeLabel } from '../config';
+import { runConnectionTests } from '../api/suggestions';
+import { CONFIG } from '../config';
 import type { ConnectionCheckItem, ThemeMode } from '../types';
 import { formatDisplayDate } from '../utils/date';
 import { Chips, type ChipOption } from '../components/Chips';
@@ -73,11 +68,9 @@ export function SettingsPage({
   const [deleteStep, setDeleteStep] = useState<0 | 1 | 2>(0);
   const [connectionResults, setConnectionResults] = useState<ConnectionCheckItem[] | null>(null);
   const [posterProgress, setPosterProgress] = useState<PosterFixProgress | null>(null);
-  const [activeProviders, setActiveProviders] = useState(() => getActiveProviders());
 
   const platformLabel = Capacitor.isNativePlatform() ? 'Android' : 'Web';
-  const tmdbKeyLabel = getTmdbKeyTypeLabel(CONFIG.TMDB_KEY_TYPE);
-  const omdbKeyLabel = CONFIG.OMDB_API_KEY ? 'present' : 'missing';
+  const omdbKeyLabel = CONFIG.OMDB_API_KEY ? 'detected' : 'missing';
 
   const handleExportClick = async () => {
     setBusyAction('export');
@@ -115,15 +108,9 @@ export function SettingsPage({
     try {
       const results = await runConnectionTests();
       setConnectionResults(results);
-      setActiveProviders(getActiveProviders());
     } finally {
       setBusyAction(null);
     }
-  };
-
-  const handleResetBreaker = () => {
-    resetTmdbBreaker();
-    setActiveProviders(getActiveProviders());
   };
 
   const handleFixPosters = async () => {
@@ -131,7 +118,6 @@ export function SettingsPage({
     setPosterProgress({ done: 0, total: missingPosterEligibleCount });
     try {
       await onFixMissingPosters((progress) => setPosterProgress(progress));
-      setActiveProviders(getActiveProviders());
     } finally {
       setBusyAction(null);
       setPosterProgress(null);
@@ -263,58 +249,18 @@ export function SettingsPage({
           <div className="flex flex-col divide-y divide-hairline overflow-hidden rounded-[20px] bg-surface shadow-[0_1px_4px_rgba(31,29,26,0.04)] dark:divide-hairline-dark dark:bg-surface-dark">
             {/* Key & runtime diagnostics */}
             <div className="flex items-center justify-between gap-4 px-4 py-2.5 text-[13px]">
-              <span className="text-ink-muted dark:text-ink-muted-dark">TMDB key</span>
-              <span className="font-medium text-ink dark:text-ink-dark">{tmdbKeyLabel}</span>
-            </div>
-            <div className="flex items-center justify-between gap-4 px-4 py-2.5 text-[13px]">
               <span className="text-ink-muted dark:text-ink-muted-dark">OMDb key</span>
               <span className="font-medium text-ink dark:text-ink-dark">{omdbKeyLabel}</span>
             </div>
             <div className="flex items-center justify-between gap-4 px-4 py-2.5 text-[13px]">
+              <span className="text-ink-muted dark:text-ink-muted-dark">Providers</span>
+              <span className="text-right font-medium text-ink dark:text-ink-dark">
+                OMDb (movies & TV) · Open Library (books)
+              </span>
+            </div>
+            <div className="flex items-center justify-between gap-4 px-4 py-2.5 text-[13px]">
               <span className="text-ink-muted dark:text-ink-muted-dark">Platform</span>
               <span className="font-medium text-ink dark:text-ink-dark">{platformLabel}</span>
-            </div>
-
-            {/* Active providers */}
-            <div className="flex flex-col gap-2 px-4 py-3 text-[13px]">
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-medium text-ink dark:text-ink-dark">Active providers</span>
-                {activeProviders.tmdbBreakerOpen && (
-                  <button
-                    type="button"
-                    onClick={handleResetBreaker}
-                    className="text-[12px] font-medium text-accent hover:underline dark:text-accent-dark"
-                  >
-                    Retry TMDB now
-                  </button>
-                )}
-              </div>
-              <div className="grid grid-cols-3 gap-2 text-[12px]">
-                <div>
-                  <p className="text-ink-muted dark:text-ink-muted-dark">Movies</p>
-                  <p className="font-medium text-ink dark:text-ink-dark">
-                    {getProviderLabel(activeProviders.movie)}
-                  </p>
-                </div>
-                <div>
-                  <p className="text-ink-muted dark:text-ink-muted-dark">TV</p>
-                  <p className="font-medium text-ink dark:text-ink-dark">
-                    {getProviderLabel(activeProviders.tv)}
-                  </p>
-                </div>
-                <div>
-                  <p className="text-ink-muted dark:text-ink-muted-dark">Books</p>
-                  <p className="font-medium text-ink dark:text-ink-dark">
-                    {getProviderLabel(activeProviders.book)}
-                  </p>
-                </div>
-              </div>
-              {activeProviders.tmdbBreakerOpen && (
-                <p className="text-[12px] text-ink-muted dark:text-ink-muted-dark">
-                  TMDB paused after repeated failures ({activeProviders.breakerRemainingMinutes}{' '}
-                  min remaining).
-                </p>
-              )}
             </div>
 
             {/* Test connections */}
@@ -341,7 +287,7 @@ export function SettingsPage({
                     {busyAction === 'test' ? 'Testing connections…' : 'Test connections'}
                   </p>
                   <p className="text-[12px] text-ink-muted dark:text-ink-muted-dark">
-                    Check TMDB, OMDb, TVMaze, Open Library, and images
+                    Check OMDb (tt0111161), Open Library, and poster images
                   </p>
                 </div>
               </button>
@@ -524,9 +470,7 @@ export function SettingsPage({
             </p>
 
             <div className="flex flex-col gap-2 border-t border-hairline pt-3 dark:border-hairline-dark">
-              <p>This product uses the TMDB API but is not endorsed or certified by TMDB.</p>
-              <p>Movie backup metadata and posters are provided by the OMDb API.</p>
-              <p>TV series backup metadata, seasons, and posters are provided by TVMaze.</p>
+              <p>Movie and TV series metadata and posters are provided by the OMDb API.</p>
               <p>Book metadata and cover images are provided by Open Library.</p>
             </div>
           </div>

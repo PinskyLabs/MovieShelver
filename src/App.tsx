@@ -20,9 +20,10 @@ import { useBackButton } from './hooks/useBackButton';
 import { useOnlineStatus } from './hooks/useOnlineStatus';
 import { useSimulatedDate } from './hooks/useSimulatedDate';
 import { useTheme } from './hooks/useTheme';
-import type { Entry, EntryType, SortOption, TabKey } from './types';
+import type { Entry, EntryDetails, EntryType, SortOption, TabKey } from './types';
 import { exportBackupFile, parseBackupFile } from './utils/backup';
 import { getEntryYear } from './utils/date';
+import { isLegacyBlockedPosterUrl } from './utils/format';
 import { getTypeLabel } from './utils/summary';
 import { BottomNav } from './components/BottomNav';
 import { EntryDetailSheet } from './components/EntryDetailSheet';
@@ -36,6 +37,54 @@ import { YearDetailPage } from './pages/YearDetailPage';
 interface YearCategorySelection {
   year: number;
   type: EntryType;
+}
+
+function buildEntryPatchFromDetails(entry: Entry, details: EntryDetails): Partial<Entry> {
+  const patch: Partial<Entry> = {};
+  if (details.posterUrl) patch.posterUrl = details.posterUrl;
+  if (details.releaseYear) patch.releaseYear = details.releaseYear;
+  if (details.creator && !entry.creator) patch.creator = details.creator;
+  if (details.languages && details.languages.length > 0) {
+    patch.languages = details.languages;
+    if (!entry.watchedLanguage) patch.watchedLanguage = details.languages[0];
+  }
+
+  if (entry.type === 'book') {
+    if (details.pageCount) patch.pageCount = details.pageCount;
+    if (details.description) patch.description = details.description;
+    if (details.publisher) patch.publisher = details.publisher;
+    if (details.isbn) patch.isbn = details.isbn;
+    if (details.subjects && details.subjects.length > 0) {
+      patch.subjects = details.subjects.slice(0, 5);
+    }
+    if (details.olRating) patch.olRating = details.olRating;
+    if (details.olRatingCount) patch.olRatingCount = details.olRatingCount;
+    if (details.authors && details.authors.length > 0) patch.authors = details.authors;
+    if (details.olWorkKey) patch.olWorkKey = details.olWorkKey;
+  } else {
+    if (details.runtimeMinutes) patch.runtimeMinutes = details.runtimeMinutes;
+    if (entry.type === 'tv') {
+      if (details.totalSeasons) patch.totalSeasons = details.totalSeasons;
+      if (details.totalEpisodes) patch.totalEpisodes = details.totalEpisodes;
+    }
+    if (details.imdbId) {
+      patch.imdbId = details.imdbId;
+      patch.externalId = details.imdbId;
+      patch.source = 'omdb';
+    }
+    if (details.plot) patch.plot = details.plot;
+    if (details.director) patch.director = details.director;
+    if (details.writers && details.writers.length > 0) patch.writers = details.writers;
+    if (details.actors && details.actors.length > 0) patch.actors = details.actors;
+    if (details.genres && details.genres.length > 0) patch.genres = details.genres;
+    if (details.imdbRating) patch.imdbRating = details.imdbRating;
+    if (details.imdbVotes) patch.imdbVotes = details.imdbVotes;
+    if (entry.needsRefresh) {
+      patch.needsRefresh = undefined;
+    }
+  }
+
+  return patch;
 }
 
 export default function App() {
@@ -64,6 +113,7 @@ export default function App() {
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const recordCloseGuardRef = useRef<() => void>(() => setRecordOpen(false));
+  const bgAttemptedRef = useRef<Set<string>>(new Set());
 
   // Hide Capacitor splash screen once React has mounted
   useEffect(() => {
@@ -95,13 +145,78 @@ export default function App() {
     };
   }, []);
 
+  // Quietly resolve migrated entries marked needsRefresh or with legacy blocked poster URLs
+  useEffect(() => {
+    if (!CONFIG.OMDB_API_KEY) return;
+    if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+
+    const pending = entries.filter(
+      (entry) =>
+        entry.type !== 'book' &&
+        !bgAttemptedRef.current.has(entry.id) &&
+        (entry.needsRefresh === true || isLegacyBlockedPosterUrl(entry.posterUrl))
+    );
+    if (pending.length === 0) return;
+
+    for (const item of pending) {
+      bgAttemptedRef.current.add(item.id);
+    }
+
+    let cancelled = false;
+    const queue = [...pending];
+    const workerCount = Math.min(CONFIG.BACKGROUND_REFRESH_CONCURRENCY, queue.length);
+
+    const runWorker = async () => {
+      while (!cancelled && queue.length > 0) {
+        const target = queue.shift();
+        if (!target) break;
+        try {
+          const details = await fetchEntryDetails(
+            target.type,
+            target.externalId,
+            target.title,
+            undefined,
+            target.releaseYear,
+            { imdbId: target.imdbId }
+          );
+          if (cancelled) return;
+          if (details) {
+            const patch = buildEntryPatchFromDetails(target, details);
+            patch.needsRefresh = undefined;
+            await updateEntryFields(target.id, patch);
+          } else {
+            await updateEntryFields(target.id, { needsRefresh: undefined });
+          }
+        } catch {
+          // Silently skip; user can still refresh manually later
+        }
+      }
+    };
+
+    for (let i = 0; i < workerCount; i += 1) {
+      void runWorker();
+    }
+
+    return () => {
+      cancelled = true;
+    };
+  }, [entries, isOnline]);
+
   const currentYearEntries = useMemo(
     () => entries.filter((entry) => getEntryYear(entry.consumedAt) === currentYear),
     [entries, currentYear]
   );
 
   const missingPosterEligible = useMemo(
-    () => entries.filter((entry) => !entry.posterUrl && entry.externalId.trim().length > 0),
+    () =>
+      entries.filter(
+        (entry) =>
+          (!entry.posterUrl || isLegacyBlockedPosterUrl(entry.posterUrl) || entry.needsRefresh) &&
+          (entry.externalId.trim().length > 0 ||
+            Boolean(entry.imdbId) ||
+            Boolean(entry.olWorkKey) ||
+            entry.type !== 'book')
+      ),
     [entries]
   );
 
@@ -182,36 +297,23 @@ export default function App() {
   };
 
   const handleRefreshEntryDetails = useCallback(
-    async (entry: Entry): Promise<boolean> => {
-      if (!entry.externalId.trim()) return false;
+    async (entry: Entry, manual: boolean): Promise<boolean> => {
+      if (!entry.externalId.trim() && !entry.imdbId && !entry.olWorkKey && entry.type === 'book') {
+        return false;
+      }
       try {
         const details = await fetchEntryDetails(
           entry.type,
           entry.externalId,
           entry.title,
           undefined,
-          entry.releaseYear
+          entry.releaseYear,
+          { imdbId: entry.imdbId, olWorkKey: entry.olWorkKey, bypassCache: manual }
         );
         if (!details) return false;
 
-        const patch: Partial<Entry> = {};
-        if (details.posterUrl) patch.posterUrl = details.posterUrl;
-        if (details.releaseYear) patch.releaseYear = details.releaseYear;
-        if (details.creator && !entry.creator) patch.creator = details.creator;
-        if (entry.type === 'movie' && details.runtimeMinutes) {
-          patch.runtimeMinutes = details.runtimeMinutes;
-        }
-        if (entry.type === 'tv') {
-          if (details.totalSeasons) patch.totalSeasons = details.totalSeasons;
-          if (details.totalEpisodes) patch.totalEpisodes = details.totalEpisodes;
-        }
-        if (entry.type === 'book' && details.pageCount) {
-          patch.pageCount = details.pageCount;
-        }
-        if (details.languages && details.languages.length > 0) {
-          patch.languages = details.languages;
-        }
-
+        const patch = buildEntryPatchFromDetails(entry, details);
+        if (entry.needsRefresh) patch.needsRefresh = undefined;
         if (Object.keys(patch).length > 0) {
           await updateEntryFields(entry.id, patch);
           return true;
@@ -242,29 +344,12 @@ export default function App() {
           target.externalId,
           target.title,
           undefined,
-          target.releaseYear
+          target.releaseYear,
+          { imdbId: target.imdbId, olWorkKey: target.olWorkKey }
         );
         if (details) {
-          const patch: Partial<Entry> = {};
-          if (details.posterUrl) {
-            patch.posterUrl = details.posterUrl;
-            fixedCount += 1;
-          }
-          if (details.releaseYear && !target.releaseYear) patch.releaseYear = details.releaseYear;
-          if (details.creator && !target.creator) patch.creator = details.creator;
-          if (target.type === 'movie' && details.runtimeMinutes) {
-            patch.runtimeMinutes = details.runtimeMinutes;
-          }
-          if (target.type === 'tv') {
-            if (details.totalSeasons) patch.totalSeasons = details.totalSeasons;
-            if (details.totalEpisodes) patch.totalEpisodes = details.totalEpisodes;
-          }
-          if (target.type === 'book' && details.pageCount) {
-            patch.pageCount = details.pageCount;
-          }
-          if (details.languages && details.languages.length > 0) {
-            patch.languages = details.languages;
-          }
+          const patch = buildEntryPatchFromDetails(target, details);
+          if (details.posterUrl) fixedCount += 1;
           if (Object.keys(patch).length > 0) {
             await updateEntryFields(target.id, patch);
           }
@@ -335,6 +420,7 @@ export default function App() {
     await clearAllData();
     setDetailEntryId(null);
     setTimelineDetail(null);
+    bgAttemptedRef.current.clear();
     showToast('All data deleted');
   };
 
@@ -418,7 +504,7 @@ export default function App() {
           onEdit={handleOpenEdit}
           onDelete={(id) => void handleDeleteEntry(id)}
           onRefreshDetails={async (entry, manual) => {
-            const ok = await handleRefreshEntryDetails(entry);
+            const ok = await handleRefreshEntryDetails(entry, manual);
             if (manual) {
               showToast(ok ? 'Details refreshed' : 'Could not refresh details');
             }

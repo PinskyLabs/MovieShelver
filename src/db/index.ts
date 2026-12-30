@@ -1,9 +1,28 @@
 import Dexie, { type Table } from 'dexie';
-import type { BackupPayload, Entry, ImportSummary, YearNote } from '../types';
+import type {
+  BackupPayload,
+  Entry,
+  EntryDetails,
+  ImportSummary,
+  OmdbCacheRecord,
+  YearNote,
+} from '../types';
+
+function extractImdbId(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim();
+  if (/^tt\d+$/i.test(trimmed)) return trimmed;
+  if (trimmed.startsWith('omdb-')) {
+    const stripped = trimmed.slice('omdb-'.length).trim();
+    if (/^tt\d+$/i.test(stripped)) return stripped;
+  }
+  return undefined;
+}
 
 class MovieShelverDB extends Dexie {
   entries!: Table<Entry, string>;
   yearNotes!: Table<YearNote, number>;
+  omdbCache!: Table<OmdbCacheRecord, string>;
 
   constructor() {
     super('MovieShelverDB');
@@ -13,9 +32,6 @@ class MovieShelverDB extends Dexie {
       yearNotes: 'year',
     });
 
-    // Version 2: adds detail metadata fields (runtimeMinutes, totalSeasons,
-    // totalEpisodes, pageCount, languages, watchedSeasons) while keeping all
-    // existing entries and year notes intact.
     this.version(2)
       .stores({
         entries: 'id, type, consumedAt, rating, createdAt, title, externalId',
@@ -26,22 +42,116 @@ class MovieShelverDB extends Dexie {
           .table('entries')
           .toCollection()
           .modify((entry: Record<string, unknown>) => {
-            if (typeof entry.externalId !== 'string') {
-              entry.externalId = '';
-            }
-            if (typeof entry.remarks !== 'string') {
-              entry.remarks = '';
-            }
-            if (typeof entry.rewatchable !== 'boolean') {
-              entry.rewatchable = false;
-            }
-            // Leave new optional metadata fields undefined when absent so
-            // entries with an externalId lazily fetch details on first open.
+            if (typeof entry.externalId !== 'string') entry.externalId = '';
+            if (typeof entry.remarks !== 'string') entry.remarks = '';
+            if (typeof entry.rewatchable !== 'boolean') entry.rewatchable = false;
             if (entry.languages !== undefined && !Array.isArray(entry.languages)) {
               entry.languages = undefined;
             }
             if (entry.watchedSeasons !== undefined && !Array.isArray(entry.watchedSeasons)) {
               entry.watchedSeasons = undefined;
+            }
+          });
+      });
+
+    this.version(3)
+      .stores({
+        entries: 'id, type, consumedAt, rating, createdAt, title, externalId, imdbId, olWorkKey',
+        yearNotes: 'year',
+      })
+      .upgrade(async (tx) => {
+        await tx
+          .table('entries')
+          .toCollection()
+          .modify((entry: Record<string, unknown>) => {
+            if (typeof entry.watchedLanguage !== 'string') {
+              if (Array.isArray(entry.languages) && typeof entry.languages[0] === 'string') {
+                entry.watchedLanguage = entry.languages[0];
+              } else {
+                entry.watchedLanguage = undefined;
+              }
+            }
+            if (entry.type === 'movie' && !entry.imdbId) {
+              const id = extractImdbId(entry.externalId);
+              if (id) entry.imdbId = id;
+            }
+            if (
+              entry.type === 'book' &&
+              !entry.olWorkKey &&
+              typeof entry.externalId === 'string' &&
+              entry.externalId.startsWith('ol-')
+            ) {
+              const key = entry.externalId.slice(3).replace(/^\/?works\//, '').trim();
+              if (/^OL\d+W$/i.test(key)) entry.olWorkKey = key;
+            }
+            for (const arrayField of ['writers', 'actors', 'genres', 'subjects', 'authors']) {
+              if (entry[arrayField] !== undefined && !Array.isArray(entry[arrayField])) {
+                entry[arrayField] = undefined;
+              }
+            }
+          });
+      });
+
+    // Version 4: OMDb becomes the sole movie/TV provider.
+    // - Adds omdbCache table keyed by imdbId so details are never fetched twice.
+    // - Migrates any legacy movie/TV entries to source 'omdb', preserving rating,
+    //   remarks, date, watchedLanguage, rewatchable flag, and watchedSeasons.
+    // - Keeps imdbId if known; otherwise clears externalId and sets needsRefresh = true.
+    // - Flags any entry whose posterUrl references the removed poster CDN host.
+    this.version(4)
+      .stores({
+        entries:
+          'id, type, consumedAt, rating, createdAt, title, externalId, imdbId, olWorkKey, needsRefresh',
+        yearNotes: 'year',
+        omdbCache: 'imdbId, cachedAt',
+      })
+      .upgrade(async (tx) => {
+        await tx
+          .table('entries')
+          .toCollection()
+          .modify((entry: Record<string, unknown>) => {
+            const type = entry.type;
+            const source = typeof entry.source === 'string' ? entry.source : 'manual';
+            const posterUrl = typeof entry.posterUrl === 'string' ? entry.posterUrl : '';
+            const hasOldPosterHost = posterUrl.toLowerCase().includes('image.tmdb.org');
+
+            if (hasOldPosterHost) {
+              entry.posterUrl = undefined;
+            }
+
+            if (type === 'book') {
+              return;
+            }
+
+            const existingImdbId =
+              extractImdbId(entry.imdbId) ?? extractImdbId(entry.externalId);
+
+            if (source === 'omdb') {
+              if (existingImdbId) {
+                entry.imdbId = existingImdbId;
+                entry.externalId = existingImdbId;
+              }
+              if (hasOldPosterHost) {
+                entry.needsRefresh = true;
+              }
+              return;
+            }
+
+            // Convert legacy non-OMDb movie/TV sources (including previously cached records)
+            if (source !== 'manual') {
+              entry.source = 'omdb';
+              if (existingImdbId) {
+                entry.imdbId = existingImdbId;
+                entry.externalId = existingImdbId;
+                if (hasOldPosterHost) {
+                  entry.needsRefresh = true;
+                }
+              } else {
+                entry.externalId = '';
+                entry.needsRefresh = true;
+              }
+            } else if (hasOldPosterHost) {
+              entry.needsRefresh = true;
             }
           });
       });
@@ -77,6 +187,34 @@ export async function saveYearNote(year: number, text: string): Promise<void> {
   await db.yearNotes.put({ year, text: trimmed });
 }
 
+export async function getCachedOmdbDetails(imdbId: string): Promise<EntryDetails | null> {
+  const clean = imdbId.trim();
+  if (!clean) return null;
+  try {
+    const record = await db.omdbCache.get(clean);
+    return record?.data ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export async function setCachedOmdbDetails(
+  imdbId: string,
+  data: EntryDetails
+): Promise<void> {
+  const clean = imdbId.trim();
+  if (!clean) return;
+  try {
+    await db.omdbCache.put({
+      imdbId: clean,
+      data,
+      cachedAt: new Date().toISOString(),
+    });
+  } catch {
+    // Cache write failure should never break app flow
+  }
+}
+
 export async function exportAllData(): Promise<BackupPayload> {
   const [entries, yearNotes] = await Promise.all([
     db.entries.toArray(),
@@ -85,7 +223,7 @@ export async function exportAllData(): Promise<BackupPayload> {
 
   return {
     app: 'MovieShelver',
-    version: 2,
+    version: 4,
     exportedAt: new Date().toISOString(),
     entries,
     yearNotes,
@@ -137,9 +275,10 @@ export async function importBackupData(payload: BackupPayload): Promise<ImportSu
 }
 
 export async function clearAllData(): Promise<void> {
-  await db.transaction('rw', db.entries, db.yearNotes, async () => {
+  await db.transaction('rw', db.entries, db.yearNotes, db.omdbCache, async () => {
     await db.entries.clear();
     await db.yearNotes.clear();
+    await db.omdbCache.clear();
   });
 }
 

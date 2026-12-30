@@ -1,7 +1,7 @@
 import type { ProviderId } from '../../types';
 
 /**
- * Normalized item shape returned by every media/book provider module.
+ * Normalized item shape returned by OMDb and Open Library provider modules.
  */
 export interface NormalizedMediaItem {
   title: string;
@@ -15,6 +15,26 @@ export interface NormalizedMediaItem {
   languages: string[];
   source: ProviderId;
   externalId: string;
+
+  // Movie & TV rich metadata (OMDb)
+  imdbId?: string;
+  plot?: string;
+  director?: string;
+  writers?: string[];
+  actors?: string[];
+  genres?: string[];
+  imdbRating?: string;
+  imdbVotes?: string;
+
+  // Book rich metadata (Open Library)
+  description?: string;
+  publisher?: string;
+  isbn?: string;
+  subjects?: string[];
+  olRating?: number;
+  olRatingCount?: number;
+  authors?: string[];
+  olWorkKey?: string;
 }
 
 export class ProviderNetworkError extends Error {
@@ -34,10 +54,15 @@ export class ProviderAuthError extends Error {
   }
 }
 
+export class ProviderLimitError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'ProviderLimitError';
+  }
+}
+
 /**
  * Wraps fetch with a per-request timeout while preserving caller AbortSignals.
- * Throws ProviderNetworkError on timeout or network failure, while rethrowing
- * caller-initiated AbortError so typing debounces cancel silently.
  */
 export async function fetchWithTimeout(
   url: string,
