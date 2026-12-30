@@ -33,7 +33,7 @@ jobs:
       - name: Build web app
         run: npm run build
         env:
-          VITE_TMDB_API_KEY: ${{ secrets.VITE_TMDB_API_KEY }}
+          VITE_TMDB_API_KEY: 933ecc20b71849fd83036649c2d2d42f
 
       - name: Add Android platform if missing
         run: "[ -d android ] || npx cap add android"
