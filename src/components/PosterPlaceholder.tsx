@@ -9,6 +9,7 @@ interface PosterPlaceholderProps {
   size?: 'xs' | 'sm' | 'md' | 'lg';
   className?: string;
   isDark: boolean;
+  hideText?: boolean;
 }
 
 export function PosterPlaceholder({
@@ -18,6 +19,7 @@ export function PosterPlaceholder({
   size = 'md',
   className = '',
   isDark,
+  hideText = false,
 }: PosterPlaceholderProps) {
   const palette = getPlaceholderPalette(title);
   const bg = isDark ? palette.darkBg : palette.lightBg;
@@ -53,38 +55,42 @@ export function PosterPlaceholder({
         style={{ backgroundColor: text }}
       />
 
-      {size !== 'xs' && releaseYear ? (
-        <span
-          className={`${size === 'lg' ? 'text-xs' : size === 'sm' ? 'text-[10px]' : 'text-[14px]'} font-medium tracking-wide tabular-nums`}
-          style={{ color: muted }}
-        >
-          {releaseYear}
-        </span>
-      ) : (
-        <span />
+      {!hideText && (
+        <>
+          {size !== 'xs' && releaseYear ? (
+            <span
+              className={`${size === 'lg' ? 'text-xs' : size === 'sm' ? 'text-[10px]' : 'text-[14px]'} font-medium tracking-wide tabular-nums`}
+              style={{ color: muted }}
+            >
+              {releaseYear}
+            </span>
+          ) : (
+            <span />
+          )}
+
+          <div className="mt-auto flex flex-col gap-1 text-left">
+            <p
+              className={`font-display font-medium tracking-tight break-words ${titleClasses}`}
+            >
+              {title}
+            </p>
+
+            {size !== 'xs' && size !== 'sm' && creator ? (
+              <p
+                className={`${size === 'lg' ? 'text-xs' : 'text-[12px]'} truncate font-medium`}
+                style={{ color: muted }}
+              >
+                {creator}
+              </p>
+            ) : (
+              <div
+                className={`${size === 'xs' ? 'h-0.5 w-4' : 'h-0.5 w-6'} rounded-full opacity-30`}
+                style={{ backgroundColor: text }}
+              />
+            )}
+          </div>
+        </>
       )}
-
-      <div className="mt-auto flex flex-col gap-1 text-left">
-        <p
-          className={`font-display font-medium tracking-tight break-words ${titleClasses}`}
-        >
-          {title}
-        </p>
-
-        {size !== 'xs' && size !== 'sm' && creator ? (
-          <p
-            className={`${size === 'lg' ? 'text-xs' : 'text-[12px]'} truncate font-medium`}
-            style={{ color: muted }}
-          >
-            {creator}
-          </p>
-        ) : (
-          <div
-            className={`${size === 'xs' ? 'h-0.5 w-4' : 'h-0.5 w-6'} rounded-full opacity-30`}
-            style={{ backgroundColor: text }}
-          />
-        )}
-      </div>
     </div>
   );
 }

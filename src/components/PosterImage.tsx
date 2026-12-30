@@ -13,6 +13,7 @@ interface PosterImageProps {
   size?: 'xs' | 'sm' | 'md' | 'lg';
   className?: string;
   loading?: 'lazy' | 'eager';
+  hidePlaceholderText?: boolean;
 }
 
 export function PosterImage({
@@ -25,6 +26,7 @@ export function PosterImage({
   size = 'md',
   className = '',
   loading = 'lazy',
+  hidePlaceholderText = false,
 }: PosterImageProps) {
   const normalizedUrl = normalizePosterUrl(posterUrl);
   const [failed, setFailed] = useState(false);
@@ -49,6 +51,7 @@ export function PosterImage({
         type={type}
         size={size}
         isDark={isDark}
+        hideText={hidePlaceholderText}
       />
 
       {showSkeleton && (

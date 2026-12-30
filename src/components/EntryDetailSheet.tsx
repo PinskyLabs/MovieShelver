@@ -163,6 +163,7 @@ export function EntryDetailSheet({
                   isDark={isDark}
                   size="sm"
                   loading="eager"
+                  hidePlaceholderText
                 />
               </div>
 
