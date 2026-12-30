@@ -1,0 +1,6 @@
+{
+  "name": "MovieShelver",
+  "description": "A calm, local-first personal log of every movie, TV series, and book you have watched or read, organized by year.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
