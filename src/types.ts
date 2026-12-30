@@ -1,6 +1,8 @@
 export type EntryType = 'movie' | 'tv' | 'book';
 
-export type EntrySource = 'tmdb' | 'openlibrary' | 'manual';
+export type ProviderId = 'tmdb' | 'omdb' | 'tvmaze' | 'openlibrary';
+
+export type EntrySource = ProviderId | 'manual';
 
 export type SortOption = 'recent' | 'rating' | 'alpha';
 
@@ -23,6 +25,27 @@ export interface Entry {
   consumedAt: string; // ISO date YYYY-MM-DD
   createdAt: string; // ISO timestamp
   updatedAt: string; // ISO timestamp
+
+  // Metadata details (stored locally for offline viewing)
+  runtimeMinutes?: number; // movies (and episode runtime for TV if provided)
+  totalSeasons?: number; // tv (regular seasons only, excluding Specials)
+  totalEpisodes?: number; // tv
+  pageCount?: number; // books
+  languages?: string[]; // full language names, original language first
+  watchedSeasons?: number[]; // tv: selected season numbers e.g. [1, 2, 3]
+}
+
+export interface EntryDetails {
+  posterUrl?: string;
+  releaseYear?: string;
+  creator?: string;
+  runtimeMinutes?: number;
+  totalSeasons?: number;
+  totalEpisodes?: number;
+  pageCount?: number;
+  languages?: string[];
+  source?: ProviderId;
+  externalId?: string;
 }
 
 export interface YearNote {
@@ -32,11 +55,16 @@ export interface YearNote {
 
 export interface Suggestion {
   externalId: string;
-  source: Exclude<EntrySource, 'manual'>;
+  source: ProviderId;
   title: string;
   posterUrl?: string;
   releaseYear?: string;
   creator?: string;
+  runtimeMinutes?: number;
+  totalSeasons?: number;
+  totalEpisodes?: number;
+  pageCount?: number;
+  languages?: string[];
 }
 
 export interface BackupPayload {
@@ -51,4 +79,11 @@ export interface ImportSummary {
   entriesAdded: number;
   entriesSkipped: number;
   notesImported: number;
+}
+
+export interface ConnectionCheckItem {
+  id: string;
+  label: string;
+  status: 'pass' | 'fail';
+  detail: string;
 }

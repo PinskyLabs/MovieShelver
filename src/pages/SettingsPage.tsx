@@ -1,14 +1,26 @@
 import { useRef, useState } from 'react';
+import { Capacitor } from '@capacitor/core';
 import {
+  Activity,
   BookPlus,
   CalendarClock,
+  CheckCircle2,
   Download,
+  ImageDown,
+  Loader2,
   RotateCcw,
   Trash2,
   Upload,
+  XCircle,
 } from 'lucide-react';
-import { CONFIG } from '../config';
-import type { ThemeMode } from '../types';
+import {
+  getActiveProviders,
+  getProviderLabel,
+  resetTmdbBreaker,
+  runConnectionTests,
+} from '../api/suggestions';
+import { CONFIG, getTmdbKeyTypeLabel } from '../config';
+import type { ConnectionCheckItem, ThemeMode } from '../types';
 import { formatDisplayDate } from '../utils/date';
 import { Chips, type ChipOption } from '../components/Chips';
 import { ConfirmDialog } from '../components/ConfirmDialog';
@@ -20,16 +32,23 @@ const THEME_OPTIONS: readonly ChipOption<ThemeMode>[] = [
   { value: 'dark', label: 'Dark' },
 ];
 
+export interface PosterFixProgress {
+  done: number;
+  total: number;
+}
+
 interface SettingsPageProps {
   theme: ThemeMode;
   onThemeChange: (theme: ThemeMode) => void;
   entryCount: number;
+  missingPosterEligibleCount: number;
   simulatedDate: string | null;
   todayISO: string;
   onSetSimulatedDate: (dateISO: string | null) => void;
   onExport: () => Promise<void>;
   onImportFile: (file: File) => Promise<void>;
   onLoadSampleData: () => Promise<void>;
+  onFixMissingPosters: (onProgress: (progress: PosterFixProgress) => void) => Promise<void>;
   onDeleteAll: () => Promise<void>;
 }
 
@@ -37,19 +56,28 @@ export function SettingsPage({
   theme,
   onThemeChange,
   entryCount,
+  missingPosterEligibleCount,
   simulatedDate,
   todayISO,
   onSetSimulatedDate,
   onExport,
   onImportFile,
   onLoadSampleData,
+  onFixMissingPosters,
   onDeleteAll,
 }: SettingsPageProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const [busyAction, setBusyAction] = useState<'export' | 'import' | 'sample' | 'delete' | null>(
-    null
-  );
+  const [busyAction, setBusyAction] = useState<
+    'export' | 'import' | 'sample' | 'delete' | 'test' | 'fixPosters' | null
+  >(null);
   const [deleteStep, setDeleteStep] = useState<0 | 1 | 2>(0);
+  const [connectionResults, setConnectionResults] = useState<ConnectionCheckItem[] | null>(null);
+  const [posterProgress, setPosterProgress] = useState<PosterFixProgress | null>(null);
+  const [activeProviders, setActiveProviders] = useState(() => getActiveProviders());
+
+  const platformLabel = Capacitor.isNativePlatform() ? 'Android' : 'Web';
+  const tmdbKeyLabel = getTmdbKeyTypeLabel(CONFIG.TMDB_KEY_TYPE);
+  const omdbKeyLabel = CONFIG.OMDB_API_KEY ? 'present' : 'missing';
 
   const handleExportClick = async () => {
     setBusyAction('export');
@@ -78,6 +106,35 @@ export function SettingsPage({
       await onLoadSampleData();
     } finally {
       setBusyAction(null);
+    }
+  };
+
+  const handleRunTests = async () => {
+    setBusyAction('test');
+    setConnectionResults(null);
+    try {
+      const results = await runConnectionTests();
+      setConnectionResults(results);
+      setActiveProviders(getActiveProviders());
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleResetBreaker = () => {
+    resetTmdbBreaker();
+    setActiveProviders(getActiveProviders());
+  };
+
+  const handleFixPosters = async () => {
+    setBusyAction('fixPosters');
+    setPosterProgress({ done: 0, total: missingPosterEligibleCount });
+    try {
+      await onFixMissingPosters((progress) => setPosterProgress(progress));
+      setActiveProviders(getActiveProviders());
+    } finally {
+      setBusyAction(null);
+      setPosterProgress(null);
     }
   };
 
@@ -204,6 +261,187 @@ export function SettingsPage({
           </h2>
 
           <div className="flex flex-col divide-y divide-hairline overflow-hidden rounded-[20px] bg-surface shadow-[0_1px_4px_rgba(31,29,26,0.04)] dark:divide-hairline-dark dark:bg-surface-dark">
+            {/* Key & runtime diagnostics */}
+            <div className="flex items-center justify-between gap-4 px-4 py-2.5 text-[13px]">
+              <span className="text-ink-muted dark:text-ink-muted-dark">TMDB key</span>
+              <span className="font-medium text-ink dark:text-ink-dark">{tmdbKeyLabel}</span>
+            </div>
+            <div className="flex items-center justify-between gap-4 px-4 py-2.5 text-[13px]">
+              <span className="text-ink-muted dark:text-ink-muted-dark">OMDb key</span>
+              <span className="font-medium text-ink dark:text-ink-dark">{omdbKeyLabel}</span>
+            </div>
+            <div className="flex items-center justify-between gap-4 px-4 py-2.5 text-[13px]">
+              <span className="text-ink-muted dark:text-ink-muted-dark">Platform</span>
+              <span className="font-medium text-ink dark:text-ink-dark">{platformLabel}</span>
+            </div>
+
+            {/* Active providers */}
+            <div className="flex flex-col gap-2 px-4 py-3 text-[13px]">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-medium text-ink dark:text-ink-dark">Active providers</span>
+                {activeProviders.tmdbBreakerOpen && (
+                  <button
+                    type="button"
+                    onClick={handleResetBreaker}
+                    className="text-[12px] font-medium text-accent hover:underline dark:text-accent-dark"
+                  >
+                    Retry TMDB now
+                  </button>
+                )}
+              </div>
+              <div className="grid grid-cols-3 gap-2 text-[12px]">
+                <div>
+                  <p className="text-ink-muted dark:text-ink-muted-dark">Movies</p>
+                  <p className="font-medium text-ink dark:text-ink-dark">
+                    {getProviderLabel(activeProviders.movie)}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-ink-muted dark:text-ink-muted-dark">TV</p>
+                  <p className="font-medium text-ink dark:text-ink-dark">
+                    {getProviderLabel(activeProviders.tv)}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-ink-muted dark:text-ink-muted-dark">Books</p>
+                  <p className="font-medium text-ink dark:text-ink-dark">
+                    {getProviderLabel(activeProviders.book)}
+                  </p>
+                </div>
+              </div>
+              {activeProviders.tmdbBreakerOpen && (
+                <p className="text-[12px] text-ink-muted dark:text-ink-muted-dark">
+                  TMDB paused after repeated failures ({activeProviders.breakerRemainingMinutes}{' '}
+                  min remaining).
+                </p>
+              )}
+            </div>
+
+            {/* Test connections */}
+            <div className="flex flex-col">
+              <button
+                type="button"
+                disabled={busyAction !== null}
+                onClick={() => void handleRunTests()}
+                className="flex min-h-[56px] w-full items-center gap-3.5 px-4 py-3 text-left transition-colors hover:bg-surface-muted/55 active:bg-surface-muted disabled:opacity-60 dark:hover:bg-surface-muted-dark/55"
+              >
+                {busyAction === 'test' ? (
+                  <Loader2
+                    className="h-[18px] w-[18px] shrink-0 animate-spin text-accent dark:text-accent-dark"
+                    aria-hidden="true"
+                  />
+                ) : (
+                  <Activity
+                    className="h-[18px] w-[18px] shrink-0 text-accent dark:text-accent-dark"
+                    aria-hidden="true"
+                  />
+                )}
+                <div className="min-w-0 flex-1">
+                  <p className="text-[15px] font-medium text-ink dark:text-ink-dark">
+                    {busyAction === 'test' ? 'Testing connections…' : 'Test connections'}
+                  </p>
+                  <p className="text-[12px] text-ink-muted dark:text-ink-muted-dark">
+                    Check TMDB, OMDb, TVMaze, Open Library, and images
+                  </p>
+                </div>
+              </button>
+
+              {connectionResults && (
+                <div className="flex flex-col gap-2.5 border-t border-hairline/70 bg-surface-muted/40 px-4 py-3 dark:border-hairline-dark/70 dark:bg-surface-muted-dark/40">
+                  {connectionResults.map((item) => (
+                    <div key={item.id} className="flex items-start gap-2.5 text-[13px]">
+                      {item.status === 'pass' ? (
+                        <CheckCircle2
+                          className="mt-0.5 h-4 w-4 shrink-0 text-accent dark:text-accent-dark"
+                          aria-hidden="true"
+                        />
+                      ) : (
+                        <XCircle
+                          className="mt-0.5 h-4 w-4 shrink-0 text-[#B13D33] dark:text-[#E68A82]"
+                          aria-hidden="true"
+                        />
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <p className="font-medium text-ink dark:text-ink-dark">
+                          {item.label} —{' '}
+                          <span
+                            className={
+                              item.status === 'pass'
+                                ? 'text-accent dark:text-accent-dark'
+                                : 'text-[#B13D33] dark:text-[#E68A82]'
+                            }
+                          >
+                            {item.status === 'pass' ? 'Pass' : 'Fail'}
+                          </span>
+                        </p>
+                        <p className="text-[12px] leading-[1.4] text-ink-muted dark:text-ink-muted-dark break-words">
+                          {item.detail}
+                        </p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Fix missing posters */}
+            <div className="flex flex-col">
+              <button
+                type="button"
+                disabled={busyAction !== null || missingPosterEligibleCount === 0}
+                onClick={() => void handleFixPosters()}
+                className="flex min-h-[56px] w-full items-center gap-3.5 px-4 py-3 text-left transition-colors hover:bg-surface-muted/55 active:bg-surface-muted disabled:opacity-45 dark:hover:bg-surface-muted-dark/55"
+              >
+                {busyAction === 'fixPosters' ? (
+                  <Loader2
+                    className="h-[18px] w-[18px] shrink-0 animate-spin text-accent dark:text-accent-dark"
+                    aria-hidden="true"
+                  />
+                ) : (
+                  <ImageDown
+                    className="h-[18px] w-[18px] shrink-0 text-accent dark:text-accent-dark"
+                    aria-hidden="true"
+                  />
+                )}
+                <div className="min-w-0 flex-1">
+                  <p className="text-[15px] font-medium text-ink dark:text-ink-dark">
+                    {busyAction === 'fixPosters'
+                      ? 'Fixing missing posters…'
+                      : 'Fix missing posters'}
+                  </p>
+                  <p className="text-[12px] tabular-nums text-ink-muted dark:text-ink-muted-dark">
+                    {missingPosterEligibleCount > 0
+                      ? `${missingPosterEligibleCount} ${
+                          missingPosterEligibleCount === 1 ? 'entry' : 'entries'
+                        } eligible to refresh`
+                      : 'No matched entries are missing posters'}
+                  </p>
+                </div>
+              </button>
+
+              {posterProgress && posterProgress.total > 0 && (
+                <div className="flex flex-col gap-1.5 border-t border-hairline/70 px-4 py-2.5 dark:border-hairline-dark/70">
+                  <div className="flex items-center justify-between text-[12px] tabular-nums text-ink-muted dark:text-ink-muted-dark">
+                    <span>Refreshing entries</span>
+                    <span>
+                      {posterProgress.done} / {posterProgress.total}
+                    </span>
+                  </div>
+                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-muted dark:bg-surface-muted-dark">
+                    <div
+                      className="h-full rounded-full bg-accent transition-transform duration-200 dark:bg-accent-dark"
+                      style={{
+                        width: `${Math.round(
+                          (posterProgress.done / posterProgress.total) * 100
+                        )}%`,
+                      }}
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Load sample data */}
             <button
               type="button"
               disabled={busyAction !== null}
@@ -224,6 +462,7 @@ export function SettingsPage({
               </div>
             </button>
 
+            {/* Simulate today's date */}
             <div className="flex flex-col gap-3 px-4 py-3.5">
               <div className="flex items-start gap-3.5">
                 <CalendarClock
@@ -284,11 +523,12 @@ export function SettingsPage({
               before switching devices or reinstalling.
             </p>
 
-            <p className="border-t border-hairline pt-3 dark:border-hairline-dark">
-              This product uses the TMDB API but is not endorsed or certified by TMDB.
-            </p>
-
-            <p>Book metadata and cover images are provided by Open Library.</p>
+            <div className="flex flex-col gap-2 border-t border-hairline pt-3 dark:border-hairline-dark">
+              <p>This product uses the TMDB API but is not endorsed or certified by TMDB.</p>
+              <p>Movie backup metadata and posters are provided by the OMDb API.</p>
+              <p>TV series backup metadata, seasons, and posters are provided by TVMaze.</p>
+              <p>Book metadata and cover images are provided by Open Library.</p>
+            </div>
           </div>
         </section>
       </div>

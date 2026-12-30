@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { EntryType } from '../types';
+import { normalizePosterUrl } from '../utils/format';
 import { PosterPlaceholder } from './PosterPlaceholder';
 
 interface PosterImageProps {
@@ -25,15 +26,17 @@ export function PosterImage({
   className = '',
   loading = 'lazy',
 }: PosterImageProps) {
+  const normalizedUrl = normalizePosterUrl(posterUrl);
   const [failed, setFailed] = useState(false);
   const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
     setFailed(false);
     setLoaded(false);
-  }, [posterUrl]);
+  }, [normalizedUrl]);
 
-  const showImage = Boolean(posterUrl) && !failed;
+  const showImage = Boolean(normalizedUrl) && !failed;
+  const showSkeleton = showImage && !loaded;
 
   return (
     <div
@@ -48,14 +51,28 @@ export function PosterImage({
         isDark={isDark}
       />
 
+      {showSkeleton && (
+        <div
+          aria-hidden="true"
+          className="absolute inset-0 animate-pulse bg-[#E5E0D6]/85 dark:bg-[#2B2722]/85"
+        />
+      )}
+
       {showImage && (
         <img
-          src={posterUrl}
+          src={normalizedUrl}
           alt={`${title} poster`}
           loading={loading}
           decoding="async"
           referrerPolicy="no-referrer"
-          onLoad={() => setLoaded(true)}
+          onLoad={(event) => {
+            const img = event.currentTarget;
+            if (img.naturalWidth <= 1 || img.naturalHeight <= 1) {
+              setFailed(true);
+              return;
+            }
+            setLoaded(true);
+          }}
           onError={() => setFailed(true)}
           className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-200 ${
             loaded ? 'opacity-100' : 'opacity-0'

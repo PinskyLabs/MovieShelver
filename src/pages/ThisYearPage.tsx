@@ -54,7 +54,7 @@ export function ThisYearPage({
         </div>
         <div className="flex items-center gap-2 shrink-0">
           <span
-            className="font-display text-[22px] font-medium tabular-nums text-ink-muted dark:text-ink-muted-dark"
+            className="font-display text-[28px] leading-none font-medium tabular-nums text-ink-muted dark:text-ink-muted-dark"
             title={isSimulatedDate ? 'Simulated year active' : undefined}
           >
             {currentYear}

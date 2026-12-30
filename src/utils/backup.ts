@@ -3,6 +3,7 @@ import { Directory, Encoding, Filesystem } from '@capacitor/filesystem';
 import { Share } from '@capacitor/share';
 import type { BackupPayload, Entry, EntrySource, EntryType, YearNote } from '../types';
 import { toLocalISODate } from './date';
+import { dedupeLanguages, normalizePosterUrl } from './format';
 
 export async function exportBackupFile(payload: BackupPayload): Promise<'shared' | 'downloaded'> {
   const json = JSON.stringify(payload, null, 2);
@@ -41,7 +42,7 @@ export async function exportBackupFile(payload: BackupPayload): Promise<'shared'
 }
 
 const VALID_TYPES = new Set<EntryType>(['movie', 'tv', 'book']);
-const VALID_SOURCES = new Set<EntrySource>(['tmdb', 'openlibrary', 'manual']);
+const VALID_SOURCES = new Set<EntrySource>(['tmdb', 'omdb', 'tvmaze', 'openlibrary', 'manual']);
 
 function isValidEntry(value: unknown): value is Entry {
   if (!value || typeof value !== 'object') return false;
@@ -54,24 +55,60 @@ function isValidEntry(value: unknown): value is Entry {
   return true;
 }
 
+function toPositiveInt(value: unknown): number | undefined {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) return undefined;
+  return Math.round(value);
+}
+
+function normalizeSeasons(value: unknown): number[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const cleaned = Array.from(
+    new Set(
+      value
+        .filter((item): item is number => typeof item === 'number' && Number.isFinite(item))
+        .map((n) => Math.round(n))
+        .filter((n) => n > 0)
+    )
+  ).sort((a, b) => a - b);
+  return cleaned.length > 0 ? cleaned : undefined;
+}
+
 function normalizeEntry(raw: Entry): Entry {
   const now = new Date().toISOString();
   const source: EntrySource = VALID_SOURCES.has(raw.source) ? raw.source : 'manual';
+  const rawLanguages = Array.isArray(raw.languages)
+    ? raw.languages.filter((item): item is string => typeof item === 'string')
+    : undefined;
+  const languages = rawLanguages ? dedupeLanguages(rawLanguages) : undefined;
+
   return {
     id: raw.id.trim(),
     type: raw.type,
     title: raw.title.trim(),
-    posterUrl: typeof raw.posterUrl === 'string' && raw.posterUrl.trim() ? raw.posterUrl.trim() : undefined,
+    posterUrl:
+      typeof raw.posterUrl === 'string' && raw.posterUrl.trim()
+        ? normalizePosterUrl(raw.posterUrl)
+        : undefined,
     externalId: typeof raw.externalId === 'string' ? raw.externalId : '',
     source,
-    releaseYear: typeof raw.releaseYear === 'string' && raw.releaseYear.trim() ? raw.releaseYear.trim() : undefined,
-    creator: typeof raw.creator === 'string' && raw.creator.trim() ? raw.creator.trim() : undefined,
+    releaseYear:
+      typeof raw.releaseYear === 'string' && raw.releaseYear.trim()
+        ? raw.releaseYear.trim()
+        : undefined,
+    creator:
+      typeof raw.creator === 'string' && raw.creator.trim() ? raw.creator.trim() : undefined,
     rating: Math.min(5, Math.max(1, Math.round(raw.rating))),
     rewatchable: Boolean(raw.rewatchable),
     remarks: typeof raw.remarks === 'string' ? raw.remarks : '',
     consumedAt: raw.consumedAt.slice(0, 10),
     createdAt: typeof raw.createdAt === 'string' ? raw.createdAt : now,
     updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : now,
+    runtimeMinutes: toPositiveInt(raw.runtimeMinutes),
+    totalSeasons: toPositiveInt(raw.totalSeasons),
+    totalEpisodes: toPositiveInt(raw.totalEpisodes),
+    pageCount: toPositiveInt(raw.pageCount),
+    languages: languages && languages.length > 0 ? languages : undefined,
+    watchedSeasons: normalizeSeasons(raw.watchedSeasons),
   };
 }
 

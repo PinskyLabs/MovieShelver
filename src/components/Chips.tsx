@@ -22,7 +22,7 @@ export function Chips<T extends string>({
     <div
       role="tablist"
       aria-label={ariaLabel}
-      className="grid gap-1 rounded-2xl bg-surface-muted p-1 dark:bg-surface-muted-dark"
+      className="grid gap-1 rounded-[10px] bg-surface-muted p-1 dark:bg-surface-muted-dark"
       style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}
     >
       {options.map((option) => {
@@ -34,7 +34,7 @@ export function Chips<T extends string>({
             role="tab"
             aria-selected={selected}
             onClick={() => onChange(option.value)}
-            className={`flex items-center justify-center rounded-xl px-2 font-medium whitespace-nowrap transition-all duration-150 active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent dark:focus-visible:outline-accent-dark ${
+            className={`flex items-center justify-center rounded-[6px] px-2 font-medium whitespace-nowrap transition-all duration-150 active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent dark:focus-visible:outline-accent-dark ${
               size === 'lg' ? 'min-h-[48px] text-[14px]' : 'min-h-[44px] text-[13px]'
             } ${
               selected

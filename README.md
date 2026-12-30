@@ -15,18 +15,51 @@ MovieShelver uses **Open Library** (free, no key needed) for book suggestions, a
 3. Click your profile icon in the top right and open **Settings**.
 4. In the left menu, click **API**.
 5. Choose **Developer**, accept the terms, and fill in the short form (for application name, you can write `MovieShelver`; for URL, you can write `http://localhost:3000`; for summary, write `Personal non-commercial movie and TV log`).
-6. Copy the **API Key (v3 auth)** — it is a 32-character string of letters and numbers.
+6. Copy either your **API Key (v3 auth)** (about 32 hex characters) **or** your **API Read Access Token (v4)** (a longer token starting with `eyJ`). MovieShelver detects the type automatically.
 
 ### Where to put the key
 
-- **On your computer (local testing):** Copy `.env.example`, rename the copy to `.env`, and replace `your_tmdb_api_key_here` with your key:
+The app reads **only** this exact environment variable name: **`VITE_TMDB_API_KEY`**
+
+- **On your computer (local testing):** Copy `.env.example`, rename the copy to `.env`, and paste either your v3 key or your v4 token:
   ```env
-  VITE_TMDB_API_KEY="paste_your_32_character_key_here"
+  VITE_TMDB_API_KEY="paste_your_v3_key_or_v4_token_here"
   ```
+- **In AI Studio:** Add `VITE_TMDB_API_KEY` in AI Studio's environment settings / Secrets panel.
 - **On GitHub (for building your Android APK):** Do **not** upload your `.env` file. Instead, open your repository on GitHub and go to:
   **Settings → Secrets and variables → Actions → New repository secret**
   - Name: `VITE_TMDB_API_KEY`
-  - Secret: paste your 32-character TMDB key
+  - Secret: paste your v3 key or v4 token
+  - Click **Add secret**.
+
+### Backup search providers (automatic fallback)
+
+If TMDB is blocked by your ISP, fails with a network error, or takes longer than **5 seconds**, MovieShelver automatically falls back to backup providers:
+
+- **Movies → OMDb API** (free key required, see below)
+- **TV series → TVMaze** (free, no key needed)
+- **Books → Open Library** (free, no key needed)
+
+After **2 consecutive TMDB network failures**, MovieShelver pauses TMDB for **10 minutes** and goes straight to the backup providers (you will see a small `"Using backup search"` note on the Record page). You can manually retry TMDB anytime in **Settings → Developer**.
+
+### How to get a free OMDb API key (and where it goes)
+
+1. Go to [https://www.omdbapi.com/apikey.aspx](https://www.omdbapi.com/apikey.aspx).
+2. Under **Account Type**, select **FREE! (1,000 daily limit)**.
+3. Enter your email address, name, and a short use description (for example: `Personal movie log app`), then click **Submit**.
+4. Open your email inbox and click the **activation link** sent by OMDb. **Your key will not work until you activate it.**
+5. Copy the key from the email.
+
+The app reads **only** this exact environment variable name: **`VITE_OMDB_API_KEY`**
+
+- **On your computer (local testing):** Add it to your `.env` file:
+  ```env
+  VITE_OMDB_API_KEY="paste_your_omdb_key_here"
+  ```
+- **In AI Studio:** Add `VITE_OMDB_API_KEY` in AI Studio's environment settings / Secrets panel.
+- **On GitHub (for building your Android APK):** Go to **Settings → Secrets and variables → Actions → New repository secret**:
+  - Name: `VITE_OMDB_API_KEY`
+  - Secret: paste your activated OMDb key
   - Click **Add secret**.
 
 ---
@@ -84,7 +117,9 @@ You do **not** need Android Studio, Git, or a terminal to build the Android APK.
    - *Tip:* On Windows File Explorer, turn on **View → Show → Hidden items** if you don't see `.github`. On Mac Finder, press **`Cmd + Shift + .`** to show hidden files and folders.
    - Do **not** upload `node_modules`, `dist`, `android`, or `.env`.
 8. Scroll down and click **Commit changes**.
-9. Add your TMDB key secret now (**Settings → Secrets and variables → Actions → New repository secret**, name `VITE_TMDB_API_KEY`).
+9. Add your API key secrets now (**Settings → Secrets and variables → Actions → New repository secret**):
+   - `VITE_TMDB_API_KEY` (primary movie and TV search)
+   - `VITE_OMDB_API_KEY` (backup movie search if TMDB is blocked or slow)
 
 ---
 
@@ -120,7 +155,7 @@ If a run in the **Actions** tab shows a red **X**:
 
 ### Most common issues
 
-- **Missing or wrong TMDB secret:** If the app builds fine, you can still use it, but movie/TV search says *"Add VITE_TMDB_API_KEY to search TMDB."* Double-check the secret name is spelled **exact match**: `VITE_TMDB_API_KEY` under **Settings → Secrets and variables → Actions**.
+- **Missing or wrong API key secrets:** If the app builds fine, you can still add entries manually, use Open Library for books, and use TVMaze for TV series. For TMDB and OMDb movie search, double-check the secret names are spelled exactly **`VITE_TMDB_API_KEY`** and **`VITE_OMDB_API_KEY`** under **Settings → Secrets and variables → Actions** (and confirm your OMDb key was activated via email).
 - **Java version errors:** The workflow installs **Java 21 (Temurin)**, which matches modern Android Gradle plugins and Capacitor. Make sure you did not change `java-version: 21` in `.github/workflows/build-apk.yml`.
 - **Gradle or Capacitor sync errors:** Re-check that `package.json` and `capacitor.config.ts` were uploaded intact to the top level of your repository, and that the `.github/workflows/build-apk.yml` file is inside `.github/workflows/`.
 - **Icon generation warning:** The `capacitor-assets generate --android` step uses `continue-on-error: true`, so even if it warns on an optional asset, the APK still finishes building cleanly.
@@ -143,6 +178,8 @@ To move or copy your log between them (or onto a new phone), open **Settings →
 
 Open **Settings → Developer** to try out features right away:
 
+- **Test connections:** Checks TMDB `/configuration`, OMDb movie search, TVMaze TV search, Open Library `"dune"` search, and live poster/cover images across all four image hosts (`image.tmdb.org`, `m.media-amazon.com`, `static.tvmaze.com`, `covers.openlibrary.org`). It also shows whether `VITE_TMDB_API_KEY` and `VITE_OMDB_API_KEY` are configured (never the key values), which provider is currently active for **Movies**, **TV**, and **Books**, a **Retry TMDB now** button if the circuit breaker paused TMDB, and whether you are running on Web or Android.
+- **Fix missing posters:** Re-fetches posters and description details (runtime, seasons, episodes, pages, and languages) for all saved entries that have an external ID and are missing a poster, with a live progress bar.
 - **Load sample data:** Adds about 40 realistic movies, TV series, and books spread across the current year and the past 3 years (with no posters, so you can see the soft-color generated placeholder tiles and stacked Timeline cards).
 - **Simulate today's date:** Pick any future or past date (for example, `2027-01-05`) to preview how the year rolls over and moves entries from **This year** to **Timeline**.
 - **Reset:** Returns the app to your phone's real date.
@@ -192,4 +229,6 @@ The default workflow builds a **debug APK**, which is completely fine for person
 ## Credits & Attribution
 
 - This product uses the TMDB API but is not endorsed or certified by TMDB.
+- Backup movie search metadata and posters are provided by the [OMDb API](https://www.omdbapi.com).
+- Backup TV series metadata, season lists, and posters are provided by [TVMaze](https://www.tvmaze.com).
 - Book search metadata and cover images are provided by [Open Library](https://openlibrary.org).

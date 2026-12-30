@@ -55,15 +55,45 @@ export default defineConfig(() => {
         workbox: {
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
           cleanupOutdatedCaches: true,
+          skipWaiting: true,
+          clientsClaim: true,
           runtimeCaching: [
             {
               urlPattern: /^https:\/\/image\.tmdb\.org\/.*/i,
               handler: 'CacheFirst',
               options: {
-                cacheName: 'tmdb-posters-cache',
+                cacheName: 'tmdb-posters-v2',
                 expiration: {
                   maxEntries: 300,
-                  maxAgeSeconds: 60 * 60 * 24 * 90,
+                  maxAgeSeconds: 60 * 60 * 24 * 60,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
+            {
+              urlPattern: /^https:\/\/m\.media-amazon\.com\/.*/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'omdb-posters-v1',
+                expiration: {
+                  maxEntries: 300,
+                  maxAgeSeconds: 60 * 60 * 24 * 60,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
+            {
+              urlPattern: /^https:\/\/static\.tvmaze\.com\/.*/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'tvmaze-posters-v1',
+                expiration: {
+                  maxEntries: 300,
+                  maxAgeSeconds: 60 * 60 * 24 * 60,
                 },
                 cacheableResponse: {
                   statuses: [0, 200],
@@ -74,10 +104,10 @@ export default defineConfig(() => {
               urlPattern: /^https:\/\/covers\.openlibrary\.org\/.*/i,
               handler: 'CacheFirst',
               options: {
-                cacheName: 'openlibrary-covers-cache',
+                cacheName: 'openlibrary-covers-v2',
                 expiration: {
                   maxEntries: 300,
-                  maxAgeSeconds: 60 * 60 * 24 * 90,
+                  maxAgeSeconds: 60 * 60 * 24 * 60,
                 },
                 cacheableResponse: {
                   statuses: [0, 200],
@@ -88,7 +118,7 @@ export default defineConfig(() => {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
               handler: 'CacheFirst',
               options: {
-                cacheName: 'google-fonts-cache',
+                cacheName: 'google-fonts-v1',
                 expiration: {
                   maxEntries: 10,
                   maxAgeSeconds: 60 * 60 * 24 * 365,
@@ -102,7 +132,7 @@ export default defineConfig(() => {
               urlPattern: /^https:\/\/fonts\.gstatic\.com\/.*/i,
               handler: 'CacheFirst',
               options: {
-                cacheName: 'gstatic-fonts-cache',
+                cacheName: 'gstatic-fonts-v1',
                 expiration: {
                   maxEntries: 10,
                   maxAgeSeconds: 60 * 60 * 24 * 365,

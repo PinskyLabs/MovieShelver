@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Capacitor } from '@capacitor/core';
 import { SplashScreen } from '@capacitor/splash-screen';
+import { fetchEntryDetails } from './api/suggestions';
 import { CONFIG } from './config';
 import {
   addSampleEntries,
@@ -12,6 +13,7 @@ import {
   importBackupData,
   saveEntry,
   saveYearNote,
+  updateEntryFields,
 } from './db';
 import { buildSampleEntries } from './data/sampleData';
 import { useBackButton } from './hooks/useBackButton';
@@ -26,7 +28,7 @@ import { BottomNav } from './components/BottomNav';
 import { EntryDetailSheet } from './components/EntryDetailSheet';
 import { Toast } from './components/Toast';
 import { RecordPage } from './pages/RecordPage';
-import { SettingsPage } from './pages/SettingsPage';
+import { SettingsPage, type PosterFixProgress } from './pages/SettingsPage';
 import { ThisYearPage } from './pages/ThisYearPage';
 import { TimelinePage } from './pages/TimelinePage';
 import { YearDetailPage } from './pages/YearDetailPage';
@@ -96,6 +98,11 @@ export default function App() {
   const currentYearEntries = useMemo(
     () => entries.filter((entry) => getEntryYear(entry.consumedAt) === currentYear),
     [entries, currentYear]
+  );
+
+  const missingPosterEligible = useMemo(
+    () => entries.filter((entry) => !entry.posterUrl && entry.externalId.trim().length > 0),
+    [entries]
   );
 
   const timelineDetailEntries = useMemo(() => {
@@ -172,6 +179,107 @@ export default function App() {
     } else {
       showToast(`Added to ${getTypeLabel(entry.type, true)}`);
     }
+  };
+
+  const handleRefreshEntryDetails = useCallback(
+    async (entry: Entry): Promise<boolean> => {
+      if (!entry.externalId.trim()) return false;
+      try {
+        const details = await fetchEntryDetails(
+          entry.type,
+          entry.externalId,
+          entry.title,
+          undefined,
+          entry.releaseYear
+        );
+        if (!details) return false;
+
+        const patch: Partial<Entry> = {};
+        if (details.posterUrl) patch.posterUrl = details.posterUrl;
+        if (details.releaseYear) patch.releaseYear = details.releaseYear;
+        if (details.creator && !entry.creator) patch.creator = details.creator;
+        if (entry.type === 'movie' && details.runtimeMinutes) {
+          patch.runtimeMinutes = details.runtimeMinutes;
+        }
+        if (entry.type === 'tv') {
+          if (details.totalSeasons) patch.totalSeasons = details.totalSeasons;
+          if (details.totalEpisodes) patch.totalEpisodes = details.totalEpisodes;
+        }
+        if (entry.type === 'book' && details.pageCount) {
+          patch.pageCount = details.pageCount;
+        }
+        if (details.languages && details.languages.length > 0) {
+          patch.languages = details.languages;
+        }
+
+        if (Object.keys(patch).length > 0) {
+          await updateEntryFields(entry.id, patch);
+          return true;
+        }
+        return false;
+      } catch {
+        return false;
+      }
+    },
+    []
+  );
+
+  const handleFixMissingPosters = async (
+    onProgress: (progress: PosterFixProgress) => void
+  ): Promise<void> => {
+    const targets = missingPosterEligible;
+    if (targets.length === 0) {
+      showToast('No missing posters to fix');
+      return;
+    }
+
+    let fixedCount = 0;
+    for (let i = 0; i < targets.length; i += 1) {
+      const target = targets[i];
+      try {
+        const details = await fetchEntryDetails(
+          target.type,
+          target.externalId,
+          target.title,
+          undefined,
+          target.releaseYear
+        );
+        if (details) {
+          const patch: Partial<Entry> = {};
+          if (details.posterUrl) {
+            patch.posterUrl = details.posterUrl;
+            fixedCount += 1;
+          }
+          if (details.releaseYear && !target.releaseYear) patch.releaseYear = details.releaseYear;
+          if (details.creator && !target.creator) patch.creator = details.creator;
+          if (target.type === 'movie' && details.runtimeMinutes) {
+            patch.runtimeMinutes = details.runtimeMinutes;
+          }
+          if (target.type === 'tv') {
+            if (details.totalSeasons) patch.totalSeasons = details.totalSeasons;
+            if (details.totalEpisodes) patch.totalEpisodes = details.totalEpisodes;
+          }
+          if (target.type === 'book' && details.pageCount) {
+            patch.pageCount = details.pageCount;
+          }
+          if (details.languages && details.languages.length > 0) {
+            patch.languages = details.languages;
+          }
+          if (Object.keys(patch).length > 0) {
+            await updateEntryFields(target.id, patch);
+          }
+        }
+      } catch {
+        // Keep processing remaining entries
+      }
+      onProgress({ done: i + 1, total: targets.length });
+    }
+
+    showToast(
+      fixedCount > 0
+        ? `Updated ${fixedCount} of ${targets.length} posters`
+        : 'No new posters found'
+    );
   };
 
   const handleDeleteEntry = async (id: string) => {
@@ -282,6 +390,7 @@ export default function App() {
               theme={theme}
               onThemeChange={setTheme}
               entryCount={entries.length}
+              missingPosterEligibleCount={missingPosterEligible.length}
               simulatedDate={simulatedDate}
               todayISO={todayISO}
               onSetSimulatedDate={(dateISO) => {
@@ -292,6 +401,7 @@ export default function App() {
               onExport={handleExport}
               onImportFile={handleImportFile}
               onLoadSampleData={handleLoadSampleData}
+              onFixMissingPosters={handleFixMissingPosters}
               onDeleteAll={handleDeleteAll}
             />
           )}
@@ -307,6 +417,13 @@ export default function App() {
           onClose={() => setDetailEntryId(null)}
           onEdit={handleOpenEdit}
           onDelete={(id) => void handleDeleteEntry(id)}
+          onRefreshDetails={async (entry, manual) => {
+            const ok = await handleRefreshEntryDetails(entry);
+            if (manual) {
+              showToast(ok ? 'Details refreshed' : 'Could not refresh details');
+            }
+            return ok;
+          }}
         />
 
         {/* Full-screen Record / Edit page */}

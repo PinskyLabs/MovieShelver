@@ -31,7 +31,7 @@ export function PosterPlaceholder({
         ? 'text-[11px] leading-[1.2] line-clamp-3'
         : size === 'lg'
           ? 'text-lg leading-[1.2] line-clamp-4'
-          : 'text-[15px] leading-[1.22] line-clamp-4';
+          : 'text-[24px] leading-[28px] pl-0 -ml-[2px] line-clamp-2';
 
   const padClasses =
     size === 'xs'
@@ -55,7 +55,7 @@ export function PosterPlaceholder({
 
       {size !== 'xs' && releaseYear ? (
         <span
-          className={`${size === 'lg' ? 'text-xs' : 'text-[10px]'} font-medium tracking-wide tabular-nums`}
+          className={`${size === 'lg' ? 'text-xs' : size === 'sm' ? 'text-[10px]' : 'text-[14px]'} font-medium tracking-wide tabular-nums`}
           style={{ color: muted }}
         >
           {releaseYear}
@@ -64,27 +64,27 @@ export function PosterPlaceholder({
         <span />
       )}
 
-      <div className="my-auto pt-1">
+      <div className="mt-auto flex flex-col gap-1 text-left">
         <p
           className={`font-display font-medium tracking-tight break-words ${titleClasses}`}
         >
           {title}
         </p>
-      </div>
 
-      {size !== 'xs' && size !== 'sm' && creator ? (
-        <p
-          className={`${size === 'lg' ? 'text-xs' : 'text-[11px]'} truncate font-medium`}
-          style={{ color: muted }}
-        >
-          {creator}
-        </p>
-      ) : (
-        <div
-          className={`${size === 'xs' ? 'h-0.5 w-4' : 'h-0.5 w-6'} rounded-full opacity-30`}
-          style={{ backgroundColor: text }}
-        />
-      )}
+        {size !== 'xs' && size !== 'sm' && creator ? (
+          <p
+            className={`${size === 'lg' ? 'text-xs' : 'text-[12px]'} truncate font-medium`}
+            style={{ color: muted }}
+          >
+            {creator}
+          </p>
+        ) : (
+          <div
+            className={`${size === 'xs' ? 'h-0.5 w-4' : 'h-0.5 w-6'} rounded-full opacity-30`}
+            style={{ backgroundColor: text }}
+          />
+        )}
+      </div>
     </div>
   );
 }

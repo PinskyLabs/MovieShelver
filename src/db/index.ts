@@ -7,10 +7,44 @@ class MovieShelverDB extends Dexie {
 
   constructor() {
     super('MovieShelverDB');
+
     this.version(1).stores({
       entries: 'id, type, consumedAt, rating, createdAt, title',
       yearNotes: 'year',
     });
+
+    // Version 2: adds detail metadata fields (runtimeMinutes, totalSeasons,
+    // totalEpisodes, pageCount, languages, watchedSeasons) while keeping all
+    // existing entries and year notes intact.
+    this.version(2)
+      .stores({
+        entries: 'id, type, consumedAt, rating, createdAt, title, externalId',
+        yearNotes: 'year',
+      })
+      .upgrade(async (tx) => {
+        await tx
+          .table('entries')
+          .toCollection()
+          .modify((entry: Record<string, unknown>) => {
+            if (typeof entry.externalId !== 'string') {
+              entry.externalId = '';
+            }
+            if (typeof entry.remarks !== 'string') {
+              entry.remarks = '';
+            }
+            if (typeof entry.rewatchable !== 'boolean') {
+              entry.rewatchable = false;
+            }
+            // Leave new optional metadata fields undefined when absent so
+            // entries with an externalId lazily fetch details on first open.
+            if (entry.languages !== undefined && !Array.isArray(entry.languages)) {
+              entry.languages = undefined;
+            }
+            if (entry.watchedSeasons !== undefined && !Array.isArray(entry.watchedSeasons)) {
+              entry.watchedSeasons = undefined;
+            }
+          });
+      });
   }
 }
 
@@ -18,6 +52,16 @@ export const db = new MovieShelverDB();
 
 export async function saveEntry(entry: Entry): Promise<void> {
   await db.entries.put(entry);
+}
+
+export async function updateEntryFields(
+  id: string,
+  patch: Partial<Entry>
+): Promise<void> {
+  await db.entries.update(id, {
+    ...patch,
+    updatedAt: new Date().toISOString(),
+  });
 }
 
 export async function deleteEntry(id: string): Promise<void> {
@@ -41,7 +85,7 @@ export async function exportAllData(): Promise<BackupPayload> {
 
   return {
     app: 'MovieShelver',
-    version: 1,
+    version: 2,
     exportedAt: new Date().toISOString(),
     entries,
     yearNotes,
