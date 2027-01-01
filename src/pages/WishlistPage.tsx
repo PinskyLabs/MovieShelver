@@ -51,7 +51,7 @@ export function WishlistPage({
     <div className="wishlist-paper flex min-h-dvh flex-col px-4 pt-[calc(env(safe-area-inset-top,0px)+1rem)] pb-safe-nav">
       {/* Header with handwritten title and Add + pill button */}
       <header className="flex items-center justify-between gap-3 pb-4">
-        <h1 className="font-display text-[42px] font-semibold leading-none tracking-tight text-ink dark:text-ink-dark">
+        <h1 className="font-display text-[36px] font-semibold leading-none tracking-tight text-ink dark:text-ink-dark">
           Wishlist
         </h1>
 

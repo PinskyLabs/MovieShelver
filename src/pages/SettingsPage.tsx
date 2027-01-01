@@ -171,7 +171,7 @@ export function SettingsPage({
   return (
     <div className="flex min-h-dvh flex-col px-4 pt-[calc(env(safe-area-inset-top,0px)+1rem)] pb-safe-nav">
       <header className="pb-5">
-        <h1 className="font-display text-[42px] font-bold leading-[32px] tracking-tight text-ink dark:text-ink-dark">
+        <h1 className="font-display text-[36px] font-bold leading-[32px] tracking-tight text-ink dark:text-ink-dark">
           Settings
         </h1>
       </header>
