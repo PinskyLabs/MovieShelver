@@ -57,6 +57,7 @@ import { AlreadyOnShelfDialog } from './components/AlreadyOnShelfDialog';
 import { BottomNav } from './components/BottomNav';
 import { ConfirmDialog } from './components/ConfirmDialog';
 import { EntryDetailSheet } from './components/EntryDetailSheet';
+import { FeedbackSheet, type FeedbackMode } from './components/FeedbackSheet';
 import { MediaDetailPage } from './components/MediaDetailPage';
 import { Toast } from './components/Toast';
 import { WishlistDetailView } from './components/WishlistDetailView';
@@ -183,6 +184,13 @@ export default function App() {
   const isOnline = useOnlineStatus();
 
   const [activeTab, setActiveTab] = useState<TabKey>('current');
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [feedbackMode, setFeedbackMode] = useState<FeedbackMode | null>(null);
+  const [searchQueries, setSearchQueries] = useState<Record<TabKey, string>>({
+    timeline: '',
+    current: '',
+    wishlist: '',
+  });
   const [selectedType, setSelectedType] = useState<EntryType>('movie');
   const [homeSort, setHomeSort] = useState<SortOption>('recent');
   const [yearDetailSort, setYearDetailSort] = useState<SortOption>('rating');
@@ -214,6 +222,12 @@ export default function App() {
   const wishlistCloseGuardRef = useRef<() => void>(() => setWishlistFormOpen(false));
   const wishlistDetailCloseGuardRef = useRef<() => void>(() => setWishlistDetailId(null));
   const mediaDetailCloseGuardRef = useRef<() => void>(() => setDetailEntryId(null));
+  const settingsCloseGuardRef = useRef<() => void>(() => setSettingsOpen(false));
+  const searchClearRefs = useRef<Record<TabKey, () => void>>({
+    timeline: () => {},
+    current: () => {},
+    wishlist: () => {},
+  });
   const bgAttemptedRef = useRef<Set<string>>(new Set());
   const metaBackfillAttemptedRef = useRef<Set<string>>(new Set());
   const wishlistBackfillAttemptedRef = useRef<Set<string>>(new Set());
@@ -544,7 +558,8 @@ export default function App() {
   }, [activeWishlistDetail, entryMatchIndex]);
 
   // Android hardware back button handling:
-  // close top-most overlay first -> go back from year detail -> return to "This year" -> exit
+  // close top-most overlay first -> Feedback sheet -> Settings -> clear active search
+  // -> go back from year detail -> return to "This year" -> exit
   useBackButton(() => {
     if (confirmRemoveWishlistDup !== null) {
       setConfirmRemoveWishlistDup(null);
@@ -552,6 +567,10 @@ export default function App() {
     }
     if (wishlistDuplicateModal !== null) {
       setWishlistDuplicateModal(null);
+      return true;
+    }
+    if (feedbackMode !== null) {
+      setFeedbackMode(null);
       return true;
     }
     if (activeMediaDetail !== null) {
@@ -574,8 +593,16 @@ export default function App() {
       wishlistDetailCloseGuardRef.current();
       return true;
     }
+    if (settingsOpen) {
+      settingsCloseGuardRef.current();
+      return true;
+    }
     if (activeTab === 'timeline' && timelineDetail !== null) {
       setTimelineDetail(null);
+      return true;
+    }
+    if (searchQueries[activeTab].trim().length > 0) {
+      searchClearRefs.current[activeTab]();
       return true;
     }
     if (activeTab !== 'current') {
@@ -592,6 +619,10 @@ export default function App() {
     }
     window.scrollTo({ top: 0 });
   };
+
+  const setTabSearchQuery = useCallback((tab: TabKey, next: string) => {
+    setSearchQueries((prev) => (prev[tab] === next ? prev : { ...prev, [tab]: next }));
+  }, []);
 
   const handleOpenAdd = () => {
     setRecordWishlistPrefill(null);
@@ -1044,7 +1075,13 @@ export default function App() {
               imageVisibility={imageVisibility}
               onSelectEntry={(entry) => setDetailEntryId(entry.id)}
               onAddNew={handleOpenAdd}
+              onOpenSettings={() => setSettingsOpen(true)}
               isSimulatedDate={isSimulated}
+              searchQuery={searchQueries.current}
+              onSearchQueryChange={(next) => setTabSearchQuery('current', next)}
+              registerSearchClear={(fn) => {
+                searchClearRefs.current.current = fn;
+              }}
             />
           )}
 
@@ -1057,6 +1094,12 @@ export default function App() {
               imageVisibility={imageVisibility}
               onSaveYearNote={handleSaveYearNote}
               onOpenYearCategory={(year, type) => setTimelineDetail({ year, type })}
+              onSelectEntry={(entry) => setDetailEntryId(entry.id)}
+              searchQuery={searchQueries.timeline}
+              onSearchQueryChange={(next) => setTabSearchQuery('timeline', next)}
+              registerSearchClear={(fn) => {
+                searchClearRefs.current.timeline = fn;
+              }}
             />
           )}
 
@@ -1084,38 +1127,61 @@ export default function App() {
               onSelectItem={(item) => setWishlistDetailId(item.id)}
               onRecordItem={(item) => void startRecordFromWishlist(item)}
               onDeleteItem={handleDeleteWishlistItem}
-            />
-          )}
-
-          {activeTab === 'settings' && (
-            <SettingsPage
-              theme={theme}
-              onThemeChange={setTheme}
-              imageVisibility={imageVisibility}
-              onSetTypeImageVisible={setTypeImageVisible}
-              entryCount={entries.length}
-              wishlistCount={wishlistItems.length}
-              missingPosterEligibleCount={missingPosterEligible.length}
-              simulatedDate={simulatedDate}
-              todayISO={todayISO}
-              onSetSimulatedDate={(dateISO) => {
-                setSimulatedDate(dateISO);
-                setTimelineDetail(null);
-                showToast(dateISO ? `Simulating ${dateISO}` : 'Reset to today’s date');
+              searchQuery={searchQueries.wishlist}
+              onSearchQueryChange={(next) => setTabSearchQuery('wishlist', next)}
+              registerSearchClear={(fn) => {
+                searchClearRefs.current.wishlist = fn;
               }}
-              onExport={handleExport}
-              onImportFile={handleImportFile}
-              onLoadSampleData={handleLoadSampleData}
-              onFixMissingPosters={handleFixMissingPosters}
-              onDeleteAll={handleDeleteAll}
             />
           )}
         </main>
 
         {/* Bottom navigation bar */}
-        {!recordOpen && !wishlistFormOpen && !activeMediaDetail && !activeWishlistDetail && (
-          <BottomNav activeTab={activeTab} onChange={handleTabChange} />
+        {!settingsOpen &&
+          !recordOpen &&
+          !wishlistFormOpen &&
+          !activeMediaDetail &&
+          !activeWishlistDetail && (
+            <BottomNav activeTab={activeTab} onChange={handleTabChange} />
+          )}
+
+        {/* Full-screen Settings page sliding in over Home */}
+        {settingsOpen && (
+          <SettingsPage
+            theme={theme}
+            onThemeChange={setTheme}
+            imageVisibility={imageVisibility}
+            onSetTypeImageVisible={setTypeImageVisible}
+            entryCount={entries.length}
+            wishlistCount={wishlistItems.length}
+            missingPosterEligibleCount={missingPosterEligible.length}
+            simulatedDate={simulatedDate}
+            todayISO={todayISO}
+            onSetSimulatedDate={(dateISO) => {
+              setSimulatedDate(dateISO);
+              setTimelineDetail(null);
+              showToast(dateISO ? `Simulating ${dateISO}` : 'Reset to today’s date');
+            }}
+            onExport={handleExport}
+            onImportFile={handleImportFile}
+            onLoadSampleData={handleLoadSampleData}
+            onFixMissingPosters={handleFixMissingPosters}
+            onDeleteAll={handleDeleteAll}
+            onBack={() => setSettingsOpen(false)}
+            onOpenFeedback={(mode) => setFeedbackMode(mode)}
+            registerCloseGuard={(guard) => {
+              settingsCloseGuardRef.current = guard;
+            }}
+          />
         )}
+
+        {/* Feedback bottom sheet (Bug report / Suggestion) */}
+        <FeedbackSheet
+          mode={feedbackMode}
+          theme={theme}
+          todayISO={todayISO}
+          onClose={() => setFeedbackMode(null)}
+        />
 
         {/* Book detail bottom sheet (unchanged layout) */}
         <EntryDetailSheet

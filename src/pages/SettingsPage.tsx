@@ -1,12 +1,16 @@
-import { useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type TouchEvent } from 'react';
 import { Capacitor } from '@capacitor/core';
 import {
   Activity,
+  ArrowLeft,
   BookPlus,
+  Bug,
   CalendarClock,
   CheckCircle2,
+  ChevronRight,
   Download,
   ImageDown,
+  Lightbulb,
   Loader2,
   RotateCcw,
   Trash2,
@@ -24,6 +28,7 @@ import type {
 import { formatDisplayDate } from '../utils/date';
 import { Chips, type ChipOption } from '../components/Chips';
 import { ConfirmDialog } from '../components/ConfirmDialog';
+import type { FeedbackMode } from '../components/FeedbackSheet';
 import { PWAInstallRow } from '../components/PWAInstallRow';
 
 const THEME_OPTIONS: readonly ChipOption<ThemeMode>[] = [
@@ -76,6 +81,9 @@ interface SettingsPageProps {
   onLoadSampleData: () => Promise<void>;
   onFixMissingPosters: (onProgress: (progress: PosterFixProgress) => void) => Promise<void>;
   onDeleteAll: () => Promise<void>;
+  onBack: () => void;
+  onOpenFeedback: (mode: FeedbackMode) => void;
+  registerCloseGuard?: (guard: () => void) => void;
 }
 
 export function SettingsPage({
@@ -94,8 +102,14 @@ export function SettingsPage({
   onLoadSampleData,
   onFixMissingPosters,
   onDeleteAll,
+  onBack,
+  onOpenFeedback,
+  registerCloseGuard,
 }: SettingsPageProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const swipeStartRef = useRef<{ x: number; y: number } | null>(null);
+  const closingRef = useRef(false);
+  const [closing, setClosing] = useState(false);
   const [busyAction, setBusyAction] = useState<
     'export' | 'import' | 'sample' | 'delete' | 'test' | 'fixPosters' | null
   >(null);
@@ -105,6 +119,45 @@ export function SettingsPage({
 
   const platformLabel = Capacitor.isNativePlatform() ? 'Android' : 'Web';
   const omdbKeyLabel = CONFIG.OMDB_API_KEY ? 'detected' : 'missing';
+
+  const requestClose = useCallback(() => {
+    if (deleteStep !== 0) {
+      setDeleteStep(0);
+      return;
+    }
+    if (closingRef.current) return;
+    closingRef.current = true;
+    setClosing(true);
+    window.setTimeout(() => {
+      onBack();
+    }, 200);
+  }, [deleteStep, onBack]);
+
+  useEffect(() => {
+    registerCloseGuard?.(requestClose);
+  }, [registerCloseGuard, requestClose]);
+
+  const handleTouchStart = (event: TouchEvent<HTMLDivElement>) => {
+    const touch = event.touches[0];
+    if (!touch || touch.clientX > 28) {
+      swipeStartRef.current = null;
+      return;
+    }
+    swipeStartRef.current = { x: touch.clientX, y: touch.clientY };
+  };
+
+  const handleTouchEnd = (event: TouchEvent<HTMLDivElement>) => {
+    const start = swipeStartRef.current;
+    swipeStartRef.current = null;
+    if (!start) return;
+    const touch = event.changedTouches[0];
+    if (!touch) return;
+    const dx = touch.clientX - start.x;
+    const dy = Math.abs(touch.clientY - start.y);
+    if (dx > 64 && dx > dy * 1.4) {
+      requestClose();
+    }
+  };
 
   const handleExportClick = async () => {
     setBusyAction('export');
@@ -169,14 +222,30 @@ export function SettingsPage({
   };
 
   return (
-    <div className="flex min-h-dvh flex-col px-4 pt-[calc(env(safe-area-inset-top,0px)+1rem)] pb-safe-nav">
-      <header className="pb-5">
-        <h1 className="font-display text-[36px] font-bold leading-[32px] tracking-tight text-ink dark:text-ink-dark">
+    <div
+      className={`fixed inset-0 left-1/2 z-40 flex h-dvh w-full -translate-x-1/2 flex-col bg-canvas text-ink dark:bg-canvas-dark dark:text-ink-dark ${
+        closing ? 'animate-slide-out-right' : 'animate-slide-in-right'
+      }`}
+      style={{ maxWidth: `${CONFIG.MAX_APP_WIDTH_PX}px` }}
+      onTouchStart={handleTouchStart}
+      onTouchEnd={handleTouchEnd}
+    >
+      <header className="sticky top-0 z-10 flex shrink-0 items-center gap-2 border-b border-hairline/70 bg-canvas/95 px-2 pt-[calc(env(safe-area-inset-top,0px)+0.5rem)] pb-2.5 backdrop-blur-md dark:border-hairline-dark/70 dark:bg-canvas-dark/95">
+        <button
+          type="button"
+          onClick={requestClose}
+          aria-label="Back"
+          className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full text-ink transition-colors hover:bg-surface-muted active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent dark:text-ink-dark dark:hover:bg-surface-muted-dark dark:focus-visible:outline-accent-dark"
+        >
+          <ArrowLeft className="h-5 w-5" strokeWidth={2} aria-hidden="true" />
+        </button>
+        <h1 className="font-display text-[26px] font-bold leading-none tracking-tight text-ink dark:text-ink-dark">
           Settings
         </h1>
       </header>
 
-      <div className="flex flex-col gap-7">
+      <div className="flex-1 overflow-y-auto overscroll-y-contain px-4 pt-5 pb-[calc(env(safe-area-inset-bottom,0px)+2.25rem)]">
+        <div className="flex flex-col gap-7">
         {/* Appearance */}
         <section className="flex flex-col gap-3">
           <h2 className="px-1 text-[13px] font-bold text-ink-muted dark:text-ink-muted-dark">
@@ -559,6 +628,60 @@ export function SettingsPage({
             </div>
           </div>
         </section>
+
+        {/* Feedback */}
+        <section className="flex flex-col gap-2.5">
+          <h2 className="px-1 text-[13px] font-bold text-ink-muted dark:text-ink-muted-dark">
+            Feedback
+          </h2>
+
+          <div className="flex flex-col gap-2.5">
+            <button
+              type="button"
+              onClick={() => onOpenFeedback('bug')}
+              className="flex min-h-[60px] w-full items-center gap-3.5 rounded-[20px] bg-surface px-4 py-3 text-left shadow-[0_1px_4px_rgba(31,29,26,0.04)] transition-colors hover:bg-surface-muted/55 active:bg-surface-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent dark:bg-surface-dark dark:hover:bg-surface-muted-dark/55 dark:focus-visible:outline-accent-dark"
+            >
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-accent dark:bg-accent-dark-soft dark:text-accent-dark">
+                <Bug className="h-[19px] w-[19px]" strokeWidth={1.9} aria-hidden="true" />
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="text-[15px] font-semibold text-ink dark:text-ink-dark">
+                  Spotted a bug?
+                </p>
+                <p className="truncate text-[12px] text-ink-muted dark:text-ink-muted-dark">
+                  Tell me what went wrong
+                </p>
+              </div>
+              <ChevronRight
+                className="h-4 w-4 shrink-0 text-ink-muted/70 dark:text-ink-muted-dark/60"
+                aria-hidden="true"
+              />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onOpenFeedback('idea')}
+              className="flex min-h-[60px] w-full items-center gap-3.5 rounded-[20px] bg-surface px-4 py-3 text-left shadow-[0_1px_4px_rgba(31,29,26,0.04)] transition-colors hover:bg-surface-muted/55 active:bg-surface-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent dark:bg-surface-dark dark:hover:bg-surface-muted-dark/55 dark:focus-visible:outline-accent-dark"
+            >
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-accent dark:bg-accent-dark-soft dark:text-accent-dark">
+                <Lightbulb className="h-[19px] w-[19px]" strokeWidth={1.9} aria-hidden="true" />
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="text-[15px] font-semibold text-ink dark:text-ink-dark">
+                  Got an idea?
+                </p>
+                <p className="truncate text-[12px] text-ink-muted dark:text-ink-muted-dark">
+                  Suggest a feature or a change
+                </p>
+              </div>
+              <ChevronRight
+                className="h-4 w-4 shrink-0 text-ink-muted/70 dark:text-ink-muted-dark/60"
+                aria-hidden="true"
+              />
+            </button>
+          </div>
+        </section>
+      </div>
       </div>
 
       {/* Double confirmation for deleting all data */}

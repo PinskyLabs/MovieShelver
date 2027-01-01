@@ -36,6 +36,20 @@ The app reads **only** this exact environment variable name: **`VITE_OMDB_API_KE
 - **Movies & TV series (OMDb):** Suggestions appear after you type **3 or more characters**. You can add a trailing 4-digit year to narrow results (for example, `Dune 2021`). Full title details are cached locally in IndexedDB by IMDb ID to save your daily OMDb request quota.
 - **Books (Open Library):** Works out of the box with no API key required.
 
+### Optional: How to enable the in-app Feedback forms (Web3Forms)
+
+Under **Settings → Feedback**, users can tap **Spotted a bug?** or **Got an idea?** to send feedback straight to your email using **Web3Forms** (free, no backend required, no email address stored in the app).
+
+1. Go to [https://web3forms.com](https://web3forms.com).
+2. Enter the email address where you want to receive bug reports and suggestions, then click **Create Access Key**.
+3. Open your email inbox and copy your **Access Key**.
+4. Configure it using the exact name **`VITE_WEB3FORMS_KEY`**:
+   - **On your computer (local testing):** Add `VITE_WEB3FORMS_KEY="paste_your_access_key_here"` to your `.env` file.
+   - **In AI Studio:** Add `VITE_WEB3FORMS_KEY` in AI Studio's environment settings / Secrets panel.
+   - **On GitHub (for building your Android APK):** Open **Settings → Secrets and variables → Actions → New repository secret**, set Name to `VITE_WEB3FORMS_KEY`, paste your access key, and click **Add secret**.
+
+If `VITE_WEB3FORMS_KEY` is not set, the app still works normally and displays *"Feedback is not set up in this build."* inside the form. You can check whether the key is detected (yes/no only) in **Settings → Developer → Test connections**.
+
 ---
 
 ## 2. How to test in a browser on your computer

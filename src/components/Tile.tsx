@@ -18,6 +18,7 @@ interface TileProps {
   onSelect: (entry: Entry) => void;
   showYear?: boolean;
   hideImage?: boolean;
+  typeLabel?: string;
 }
 
 function getTileYear(raw?: string): string | null {
@@ -59,7 +60,14 @@ function getTileMetaBadge(entry: Entry): string | null {
   return null;
 }
 
-export function Tile({ entry, isDark, onSelect, showYear = false, hideImage = false }: TileProps) {
+export function Tile({
+  entry,
+  isDark,
+  onSelect,
+  showYear = false,
+  hideImage = false,
+  typeLabel,
+}: TileProps) {
   const redoLabel = getRewatchableLabel(entry.type, false);
   const metaBadge = getTileMetaBadge(entry);
   const displayYear = showYear ? getTileYear(entry.releaseYear) : null;
@@ -152,10 +160,20 @@ export function Tile({ entry, isDark, onSelect, showYear = false, hideImage = fa
           </h3>
         )}
         <StarRatingDisplay rating={entry.rating} size="sm" />
-        {metaBadge ? (
-          <span className="min-h-[15px] text-[11px] font-medium leading-[15px] tabular-nums text-ink-muted dark:text-ink-muted-dark truncate">
-            {metaBadge}
-          </span>
+        {typeLabel || metaBadge ? (
+          <div className="flex min-h-[15px] min-w-0 items-center gap-1.5 text-[11px] font-medium leading-[15px] text-ink-muted dark:text-ink-muted-dark">
+            {typeLabel && (
+              <span className="shrink-0 font-semibold text-accent dark:text-accent-dark">
+                {typeLabel}
+              </span>
+            )}
+            {typeLabel && metaBadge && (
+              <span aria-hidden="true" className="shrink-0 opacity-50">
+                ·
+              </span>
+            )}
+            {metaBadge && <span className="min-w-0 truncate tabular-nums">{metaBadge}</span>}
+          </div>
         ) : (
           <span aria-hidden="true" className="h-[15px] shrink-0" />
         )}

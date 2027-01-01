@@ -1,6 +1,7 @@
 export interface ChipOption<T extends string> {
   value: T;
   label: string;
+  badge?: number;
 }
 
 interface ChipsProps<T extends string> {
@@ -34,7 +35,7 @@ export function Chips<T extends string>({
             role="tab"
             aria-selected={selected}
             onClick={() => onChange(option.value)}
-            className={`flex items-center justify-center rounded-[6px] px-2 font-medium whitespace-nowrap transition-all duration-150 active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent dark:focus-visible:outline-accent-dark ${
+            className={`flex items-center justify-center gap-1.5 rounded-[6px] px-2 font-medium whitespace-nowrap transition-all duration-150 active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent dark:focus-visible:outline-accent-dark ${
               size === 'lg' ? 'min-h-[48px] text-[14px]' : 'min-h-[44px] text-[13px]'
             } ${
               selected
@@ -42,7 +43,18 @@ export function Chips<T extends string>({
                 : 'text-ink-muted hover:text-ink dark:text-ink-muted-dark dark:hover:text-ink-dark'
             }`}
           >
-            {option.label}
+            <span>{option.label}</span>
+            {option.badge !== undefined && (
+              <span
+                className={`inline-flex min-w-[20px] items-center justify-center rounded-full px-1.5 py-0.5 text-[11px] font-semibold leading-none tabular-nums ${
+                  selected
+                    ? 'bg-accent-soft text-accent dark:bg-accent-dark-soft dark:text-accent-dark'
+                    : 'bg-surface/75 text-ink-muted dark:bg-[#3A352E] dark:text-ink-muted-dark'
+                }`}
+              >
+                {option.badge}
+              </span>
+            )}
           </button>
         );
       })}

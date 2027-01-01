@@ -8,7 +8,7 @@ export type SortOption = 'recent' | 'rating' | 'alpha';
 
 export type ThemeMode = 'system' | 'light' | 'dark';
 
-export type TabKey = 'timeline' | 'current' | 'wishlist' | 'settings';
+export type TabKey = 'timeline' | 'current' | 'wishlist';
 
 export interface Entry {
   id: string;

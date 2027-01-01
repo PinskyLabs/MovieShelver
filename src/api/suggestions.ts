@@ -506,5 +506,15 @@ export async function runConnectionTests(): Promise<ConnectionCheckItem[]> {
     });
   }
 
+  // 4. Feedback key presence check (yes/no only; never reveal value)
+  results.push({
+    id: 'feedback-key',
+    label: 'Feedback form key (Web3Forms)',
+    status: CONFIG.WEB3FORMS_KEY ? 'pass' : 'fail',
+    detail: CONFIG.WEB3FORMS_KEY
+      ? 'Set (yes — ready to send feedback).'
+      : 'Not set (no — add VITE_WEB3FORMS_KEY to enable feedback).',
+  });
+
   return results;
 }

@@ -1,4 +1,5 @@
 const rawOmdbKey = (import.meta.env.VITE_OMDB_API_KEY as string | undefined)?.trim() ?? '';
+const rawWeb3FormsKey = (import.meta.env.VITE_WEB3FORMS_KEY as string | undefined)?.trim() ?? '';
 
 export const CONFIG = {
   APP_NAME: 'MovieShelver',
@@ -8,6 +9,10 @@ export const CONFIG = {
   OMDB_API_KEY: rawOmdbKey,
   OMDB_BASE_URL: 'https://www.omdbapi.com',
   OMDB_MIN_QUERY_LENGTH: 3,
+
+  // Web3Forms feedback credential (public access key, never shown in UI)
+  WEB3FORMS_KEY: rawWeb3FormsKey,
+  WEB3FORMS_URL: 'https://api.web3forms.com/submit',
 
   // Open Library API (books, no key needed)
   OPEN_LIBRARY_BASE_URL: 'https://openlibrary.org',
@@ -40,6 +45,10 @@ export const CONFIG = {
   THEME_STORAGE_KEY: 'movieshelver:theme',
   SIMULATED_DATE_STORAGE_KEY: 'movieshelver:simulatedDate',
   IMAGE_VISIBILITY_STORAGE_KEY: 'movieshelver:imageVisibility',
+  FEEDBACK_CONTACT_STORAGE_KEY: 'movieshelver:feedbackContact',
+  FEEDBACK_DRAFT_BUG_STORAGE_KEY: 'movieshelver:feedbackDraft:bug',
+  FEEDBACK_DRAFT_IDEA_STORAGE_KEY: 'movieshelver:feedbackDraft:idea',
+  FEEDBACK_LAST_SENT_STORAGE_KEY: 'movieshelver:feedbackLastSent',
 } as const;
 
 export interface WishlistPriorityConfig {

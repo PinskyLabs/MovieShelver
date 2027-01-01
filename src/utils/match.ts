@@ -34,6 +34,39 @@ export function normalizeTitle(value: string): string {
   return cleaned.replace(/^(the|a|an)\s+/, '');
 }
 
+/**
+ * Matches a title against a user search query using normalizeTitle:
+ * splits the query into words and returns true when every word appears
+ * somewhere inside the normalized title.
+ */
+export function matchesTitleQuery(title: string, query: string): boolean {
+  const trimmed = query.trim();
+  if (!trimmed) return true;
+
+  const normQuery = normalizeTitle(trimmed);
+  const normTitle = normalizeTitle(title);
+
+  if (normQuery) {
+    const words = normQuery.split(' ').filter(Boolean);
+    return words.every((word) => normTitle.includes(word));
+  }
+
+  // Fallback when query only consisted of leading article/punctuation (e.g. "the")
+  const fallbackWords = trimmed
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^\p{L}\p{N}\s]+/gu, ' ')
+    .split(/\s+/)
+    .filter(Boolean);
+  if (fallbackWords.length === 0) return true;
+  const rawTitle = title
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+  return fallbackWords.every((word) => rawTitle.includes(word));
+}
+
 export function normalizeImdbId(value?: string): string | undefined {
   if (!value) return undefined;
   const trimmed = value.trim().toLowerCase();

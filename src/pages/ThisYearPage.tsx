@@ -1,18 +1,24 @@
-import { Plus } from 'lucide-react';
+import { useEffect, useMemo } from 'react';
+import { Plus, Settings } from 'lucide-react';
 import { CONFIG } from '../config';
 import type { Entry, EntryType, ImageVisibilitySettings, SortOption } from '../types';
+import { matchesTitleQuery } from '../utils/match';
 import { sortEntries } from '../utils/sort';
+import { getTypeLabel } from '../utils/summary';
 import { BrandIcon } from '../components/BrandIcon';
 import { Chips, type ChipOption } from '../components/Chips';
 import { EmptyShelfIllustration } from '../components/EmptyShelfIllustration';
+import {
+  EmptySearchState,
+  PULL_SEARCH_BAR_HEIGHT,
+  PullDownSearchBar,
+  useDebouncedValue,
+  usePullDownSearch,
+} from '../components/PullDownSearchBar';
 import { SortControl } from '../components/SortControl';
 import { Tile } from '../components/Tile';
 
-const TYPE_OPTIONS: readonly ChipOption<EntryType>[] = [
-  { value: 'movie', label: 'Movies' },
-  { value: 'tv', label: 'TV Series' },
-  { value: 'book', label: 'Books' },
-];
+const ENTRY_TYPES: readonly EntryType[] = ['movie', 'tv', 'book'];
 
 interface ThisYearPageProps {
   currentYear: number;
@@ -25,7 +31,11 @@ interface ThisYearPageProps {
   imageVisibility: ImageVisibilitySettings;
   onSelectEntry: (entry: Entry) => void;
   onAddNew: () => void;
+  onOpenSettings: () => void;
   isSimulatedDate: boolean;
+  searchQuery: string;
+  onSearchQueryChange: (next: string) => void;
+  registerSearchClear?: (clearFn: () => void) => void;
 }
 
 export function ThisYearPage({
@@ -39,70 +49,178 @@ export function ThisYearPage({
   imageVisibility,
   onSelectEntry,
   onAddNew,
+  onOpenSettings,
   isSimulatedDate,
+  searchQuery,
+  onSearchQueryChange,
+  registerSearchClear,
 }: ThisYearPageProps) {
-  const filtered = entries.filter((entry) => entry.type === selectedType);
-  const sorted = sortEntries(filtered, sortOption);
+  const debouncedQuery = useDebouncedValue(searchQuery, 150);
+  const isSearchActive = debouncedQuery.trim().length > 0;
+
+  const search = usePullDownSearch({
+    query: searchQuery,
+    onQueryChange: onSearchQueryChange,
+    resetToken: 'current',
+  });
+
+  useEffect(() => {
+    registerSearchClear?.(search.clearAndHide);
+  }, [registerSearchClear, search.clearAndHide]);
+
+  const countsByType = useMemo(() => {
+    const counts: Record<EntryType, number> = { movie: 0, tv: 0, book: 0 };
+    for (const entry of entries) {
+      if (!isSearchActive || matchesTitleQuery(entry.title, debouncedQuery)) {
+        counts[entry.type] += 1;
+      }
+    }
+    return counts;
+  }, [entries, debouncedQuery, isSearchActive]);
+
+  const totalMatches = countsByType.movie + countsByType.tv + countsByType.book;
+
+  const typeOptions = useMemo<readonly ChipOption<EntryType>[]>(() => {
+    return [
+      { value: 'movie', label: 'Movies', badge: isSearchActive ? countsByType.movie : undefined },
+      { value: 'tv', label: 'TV Series', badge: isSearchActive ? countsByType.tv : undefined },
+      { value: 'book', label: 'Books', badge: isSearchActive ? countsByType.book : undefined },
+    ];
+  }, [countsByType, isSearchActive]);
+
+  const filtered = useMemo(() => {
+    return entries.filter((entry) => {
+      if (entry.type !== selectedType) return false;
+      if (!isSearchActive) return true;
+      return matchesTitleQuery(entry.title, debouncedQuery);
+    });
+  }, [entries, selectedType, isSearchActive, debouncedQuery]);
+
+  const sorted = useMemo(() => sortEntries(filtered, sortOption), [filtered, sortOption]);
+
+  const otherCategoriesWithMatches = useMemo(() => {
+    if (!isSearchActive || countsByType[selectedType] > 0) return [];
+    return ENTRY_TYPES.filter((type) => type !== selectedType && countsByType[type] > 0);
+  }, [isSearchActive, countsByType, selectedType]);
 
   return (
-    <div className="flex min-h-dvh flex-col px-4 pt-[calc(env(safe-area-inset-top,0px)+1rem)] pb-safe-nav">
-      {/* Header */}
-      <header className="flex items-center justify-between pb-4">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <BrandIcon className="h-8 w-8 shrink-0" />
-          <h1 className="font-display text-[22px] font-semibold tracking-tight text-ink dark:text-ink-dark truncate">
-            {CONFIG.APP_NAME}
-          </h1>
-        </div>
-        <div className="flex items-center gap-2 shrink-0">
-          <span
-            className="font-display text-[28px] leading-none font-medium tabular-nums text-ink-muted dark:text-ink-muted-dark"
-            title={isSimulatedDate ? 'Simulated year active' : undefined}
-          >
-            {currentYear}
-          </span>
-        </div>
-      </header>
+    <div className="flex h-dvh flex-col pt-[env(safe-area-inset-top,0px)]">
+      <div
+        ref={search.scrollRef}
+        onScroll={search.onScroll}
+        className="flex-1 overflow-y-auto overscroll-y-contain px-4 [scroll-snap-type:y_proximity]"
+      >
+        <div
+          className="flex flex-col pb-safe-nav"
+          style={{ minHeight: `calc(100% + ${PULL_SEARCH_BAR_HEIGHT}px)` }}
+        >
+          <PullDownSearchBar
+            query={searchQuery}
+            onQueryChange={onSearchQueryChange}
+            placeholder={`Search ${currentYear} titles…`}
+            ariaLabel={`Search ${currentYear} titles`}
+            controller={search}
+          />
 
-      {/* Segmented type chips */}
-      <Chips
-        options={TYPE_OPTIONS}
-        value={selectedType}
-        onChange={onSelectType}
-        ariaLabel="Filter by category"
-        size="lg"
-      />
+          <div className="flex flex-1 snap-start flex-col pt-3">
+            {/* Single-row top bar: Brand + MovieShelver + smaller muted year | Settings gear */}
+            <header className="flex items-center justify-between gap-2 pb-3.5">
+              <div className="flex min-w-0 items-center gap-2">
+                <BrandIcon className="h-8 w-8 shrink-0" />
+                <h1 className="font-display truncate text-[22px] font-semibold leading-tight tracking-tight text-ink dark:text-ink-dark">
+                  {CONFIG.APP_NAME}
+                </h1>
+                <span
+                  className="shrink-0 pt-0.5 text-[15px] font-medium leading-none tabular-nums text-ink-muted dark:text-ink-muted-dark"
+                  title={isSimulatedDate ? 'Simulated year active' : undefined}
+                >
+                  {currentYear}
+                </span>
+              </div>
 
-      {/* Sort & count row */}
-      <div className="mt-2 mb-3 flex items-center justify-between px-0.5">
-        <span className="text-[13px] font-medium tabular-nums text-ink-muted dark:text-ink-muted-dark">
-          {filtered.length} {filtered.length === 1 ? 'entry' : 'entries'}
-        </span>
-        <SortControl value={sortOption} onChange={onSortChange} />
-      </div>
+              <button
+                type="button"
+                onClick={onOpenSettings}
+                aria-label="Settings"
+                className="-mr-2 flex h-12 w-12 shrink-0 items-center justify-center rounded-full text-ink-muted transition-colors hover:bg-surface-muted hover:text-ink active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent dark:text-ink-muted-dark dark:hover:bg-surface-muted-dark dark:hover:text-ink-dark dark:focus-visible:outline-accent-dark"
+              >
+                <Settings className="h-[22px] w-[22px]" strokeWidth={1.85} aria-hidden="true" />
+              </button>
+            </header>
 
-      {/* Content */}
-      {sorted.length === 0 ? (
-        <div className="flex flex-1 flex-col items-center justify-center px-6 py-14 text-center">
-          <EmptyShelfIllustration className="h-28 w-44" />
-          <p className="mt-5 max-w-[260px] text-[15px] leading-[1.55] text-ink-muted dark:text-ink-muted-dark">
-            Nothing here yet. Tap + to add your first one.
-          </p>
-        </div>
-      ) : (
-        <div className="grid grid-cols-2 gap-x-3.5 gap-y-5">
-          {sorted.map((entry) => (
-            <Tile
-              key={entry.id}
-              entry={entry}
-              isDark={isDark}
-              onSelect={onSelectEntry}
-              showYear
-              hideImage={!imageVisibility[entry.type]}
+            {/* Segmented type chips */}
+            <Chips
+              options={typeOptions}
+              value={selectedType}
+              onChange={onSelectType}
+              ariaLabel="Filter by category"
+              size="lg"
             />
-          ))}
+
+            {/* Sort & count row */}
+            <div className="mt-2 mb-3 flex items-center justify-between px-0.5">
+              <span className="text-[13px] font-medium tabular-nums text-ink-muted dark:text-ink-muted-dark">
+                {filtered.length}{' '}
+                {isSearchActive
+                  ? filtered.length === 1
+                    ? 'match'
+                    : 'matches'
+                  : filtered.length === 1
+                    ? 'entry'
+                    : 'entries'}
+              </span>
+              <SortControl value={sortOption} onChange={onSortChange} />
+            </div>
+
+            {/* Content */}
+            {isSearchActive && totalMatches === 0 ? (
+              <EmptySearchState query={debouncedQuery} />
+            ) : isSearchActive && otherCategoriesWithMatches.length > 0 ? (
+              <div className="flex flex-1 flex-col items-center justify-center px-6 py-14 text-center">
+                <p className="text-[15px] leading-[1.55] text-ink-muted dark:text-ink-muted-dark">
+                  No matches in {getTypeLabel(selectedType, true)},{' '}
+                  {otherCategoriesWithMatches.map((type, idx) => {
+                    const count = countsByType[type];
+                    const label = getTypeLabel(type, true);
+                    return (
+                      <span key={type}>
+                        {idx > 0 && (idx === otherCategoriesWithMatches.length - 1 ? ' and ' : ', ')}
+                        <button
+                          type="button"
+                          onClick={() => onSelectType(type)}
+                          className="font-semibold text-accent underline decoration-accent/40 underline-offset-2 transition-colors hover:text-accent-hover dark:text-accent-dark dark:decoration-accent-dark/40"
+                        >
+                          {count} in {label}
+                        </button>
+                      </span>
+                    );
+                  })}
+                </p>
+              </div>
+            ) : sorted.length === 0 ? (
+              <div className="flex flex-1 flex-col items-center justify-center px-6 py-14 text-center">
+                <EmptyShelfIllustration className="h-28 w-44" />
+                <p className="mt-5 max-w-[260px] text-[15px] leading-[1.55] text-ink-muted dark:text-ink-muted-dark">
+                  Nothing here yet. Tap + to add your first one.
+                </p>
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 gap-x-3.5 gap-y-5">
+                {sorted.map((entry) => (
+                  <Tile
+                    key={entry.id}
+                    entry={entry}
+                    isDark={isDark}
+                    onSelect={onSelectEntry}
+                    showYear
+                    hideImage={!imageVisibility[entry.type]}
+                  />
+                ))}
+              </div>
+            )}
+          </div>
         </div>
-      )}
+      </div>
 
       {/* Floating Action Button positioned safely inside the phone container above bottom nav */}
       <div

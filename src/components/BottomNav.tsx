@@ -1,4 +1,4 @@
-import { CalendarRange, Heart, Library, Settings } from 'lucide-react';
+import { CalendarRange, Heart, Library } from 'lucide-react';
 import { CONFIG } from '../config';
 import type { TabKey } from '../types';
 
@@ -11,7 +11,6 @@ const TABS: Array<{ key: TabKey; label: string; Icon: typeof Library }> = [
   { key: 'timeline', label: 'Timeline', Icon: CalendarRange },
   { key: 'current', label: 'This year', Icon: Library },
   { key: 'wishlist', label: 'Wishlist', Icon: Heart },
-  { key: 'settings', label: 'Settings', Icon: Settings },
 ];
 
 export function BottomNav({ activeTab, onChange }: BottomNavProps) {
@@ -21,7 +20,7 @@ export function BottomNav({ activeTab, onChange }: BottomNavProps) {
       className="fixed bottom-0 left-1/2 z-30 w-full -translate-x-1/2 border-t border-hairline bg-canvas/92 backdrop-blur-md pb-safe dark:border-hairline-dark dark:bg-canvas-dark/92"
       style={{ maxWidth: `${CONFIG.MAX_APP_WIDTH_PX}px` }}
     >
-      <div className="grid h-[64px] grid-cols-4 items-stretch px-1.5">
+      <div className="grid h-[64px] grid-cols-3 items-stretch px-1.5">
         {TABS.map(({ key, label, Icon }) => {
           const active = key === activeTab;
           const fillIcon = active && key === 'wishlist';
