@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from 'react';
 import { CalendarRange, Heart, Library } from 'lucide-react';
 import { CONFIG } from '../config';
 import type { TabKey } from '../types';
@@ -5,6 +6,8 @@ import type { TabKey } from '../types';
 interface BottomNavProps {
   activeTab: TabKey;
   onChange: (tab: TabKey) => void;
+  wishlistCount?: number;
+  showWishlistCount?: boolean;
 }
 
 const TABS: Array<{ key: TabKey; label: string; Icon: typeof Library }> = [
@@ -13,7 +16,33 @@ const TABS: Array<{ key: TabKey; label: string; Icon: typeof Library }> = [
   { key: 'wishlist', label: 'Wishlist', Icon: Heart },
 ];
 
-export function BottomNav({ activeTab, onChange }: BottomNavProps) {
+export function BottomNav({
+  activeTab,
+  onChange,
+  wishlistCount,
+  showWishlistCount = true,
+}: BottomNavProps) {
+  const prevCountRef = useRef<number | null>(null);
+  const [popTick, setPopTick] = useState(0);
+
+  useEffect(() => {
+    if (wishlistCount === undefined) return;
+    if (prevCountRef.current === null) {
+      prevCountRef.current = wishlistCount;
+      return;
+    }
+    if (prevCountRef.current !== wishlistCount) {
+      prevCountRef.current = wishlistCount;
+      if (wishlistCount > 0) {
+        setPopTick((tick) => tick + 1);
+      }
+    }
+  }, [wishlistCount]);
+
+  const resolvedCount = wishlistCount ?? 0;
+  const shouldShowBadge = showWishlistCount && resolvedCount > 0;
+  const badgeText = resolvedCount > 99 ? '99+' : String(resolvedCount);
+
   return (
     <nav
       aria-label="Primary navigation"
@@ -23,28 +52,48 @@ export function BottomNav({ activeTab, onChange }: BottomNavProps) {
       <div className="grid h-[64px] grid-cols-3 items-stretch px-1.5">
         {TABS.map(({ key, label, Icon }) => {
           const active = key === activeTab;
-          const fillIcon = active && key === 'wishlist';
+          const isWishlist = key === 'wishlist';
+          const fillIcon = active && isWishlist;
+          const ariaLabel =
+            isWishlist && shouldShowBadge
+              ? `${label}, ${resolvedCount} ${resolvedCount === 1 ? 'item' : 'items'}`
+              : label;
+
           return (
             <button
               key={key}
               type="button"
               onClick={() => onChange(key)}
+              aria-label={ariaLabel}
               aria-current={active ? 'page' : undefined}
               className="relative flex min-h-[48px] min-w-0 flex-col items-center justify-center gap-1 rounded-xl transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-[-4px] focus-visible:outline-accent dark:focus-visible:outline-accent-dark"
             >
               <span
-                className={`flex h-7 w-11 items-center justify-center rounded-full transition-colors duration-150 ${
+                className={`relative flex h-7 w-11 items-center justify-center rounded-full transition-colors duration-150 ${
                   active
                     ? 'bg-accent-soft text-accent dark:bg-accent-dark-soft dark:text-accent-dark'
                     : 'text-ink-muted dark:text-ink-muted-dark'
                 }`}
               >
-                <Icon
-                  className="h-[19px] w-[19px]"
-                  strokeWidth={active ? 2.2 : 1.75}
-                  fill={fillIcon ? 'currentColor' : 'none'}
-                  aria-hidden="true"
-                />
+                <span className="relative inline-flex items-center justify-center">
+                  <Icon
+                    className="h-[19px] w-[19px]"
+                    strokeWidth={active ? 2.2 : 1.75}
+                    fill={fillIcon ? 'currentColor' : 'none'}
+                    aria-hidden="true"
+                  />
+                  {isWishlist && shouldShowBadge && (
+                    <span
+                      key={popTick}
+                      aria-hidden="true"
+                      className={`pointer-events-none absolute -top-2 -right-3 inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-accent px-1 text-[11px] font-bold leading-none tabular-nums text-white ring-2 ring-canvas dark:ring-canvas-dark ${
+                        popTick > 0 ? 'animate-badge-pop' : ''
+                      }`}
+                    >
+                      {badgeText}
+                    </span>
+                  )}
+                </span>
               </span>
               <span
                 className={`truncate text-[11px] leading-none whitespace-nowrap transition-colors duration-150 ${

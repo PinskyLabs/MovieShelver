@@ -1,4 +1,6 @@
 import type { Entry, EntryType } from '../types';
+import { shouldHideItemArtwork } from '../utils/linkState';
+import { getEntryPosterCacheKey } from '../utils/posterCache';
 import { sortForPosterStack } from '../utils/sort';
 import { BookCover } from './BookCover';
 import { PosterImage } from './PosterImage';
@@ -65,20 +67,22 @@ export function PosterStack({
                     coverEditionKey={third.coverEditionKey}
                     isbn={third.isbn}
                     posterUrl={third.posterUrl}
+                    cacheKey={getEntryPosterCacheKey(third.id)}
                     isDark={isDark}
                     size="xs"
-                    hideImage={hideImage}
+                    hideImage={shouldHideItemArtwork(third, hideImage)}
                     className="!h-full !w-full !aspect-auto"
                   />
                 ) : (
                   <PosterImage
                     title={third.title}
                     posterUrl={third.posterUrl}
+                    cacheKey={getEntryPosterCacheKey(third.id)}
                     type={type}
                     isDark={isDark}
                     size="xs"
                     loading="lazy"
-                    hideImage={hideImage}
+                    hideImage={shouldHideItemArtwork(third, hideImage)}
                     className="!h-full !w-full !aspect-auto"
                   />
                 )}
@@ -99,20 +103,22 @@ export function PosterStack({
                     coverEditionKey={second.coverEditionKey}
                     isbn={second.isbn}
                     posterUrl={second.posterUrl}
+                    cacheKey={getEntryPosterCacheKey(second.id)}
                     isDark={isDark}
                     size="xs"
-                    hideImage={hideImage}
+                    hideImage={shouldHideItemArtwork(second, hideImage)}
                     className="!h-full !w-full !aspect-auto"
                   />
                 ) : (
                   <PosterImage
                     title={second.title}
                     posterUrl={second.posterUrl}
+                    cacheKey={getEntryPosterCacheKey(second.id)}
                     type={type}
                     isDark={isDark}
                     size="xs"
                     loading="lazy"
-                    hideImage={hideImage}
+                    hideImage={shouldHideItemArtwork(second, hideImage)}
                     className="!h-full !w-full !aspect-auto"
                   />
                 )}
@@ -129,24 +135,26 @@ export function PosterStack({
                     coverEditionKey={top.coverEditionKey}
                     isbn={top.isbn}
                     posterUrl={top.posterUrl}
+                    cacheKey={getEntryPosterCacheKey(top.id)}
                     creator={top.creator}
                     releaseYear={top.releaseYear}
                     isDark={isDark}
                     size="sm"
-                    hideImage={hideImage}
+                    hideImage={shouldHideItemArtwork(top, hideImage)}
                     className="!h-full !w-full !aspect-auto"
                   />
                 ) : (
                   <PosterImage
                     title={top.title}
                     posterUrl={top.posterUrl}
+                    cacheKey={getEntryPosterCacheKey(top.id)}
                     creator={top.creator}
                     releaseYear={top.releaseYear}
                     type={type}
                     isDark={isDark}
                     size="sm"
                     loading="lazy"
-                    hideImage={hideImage}
+                    hideImage={shouldHideItemArtwork(top, hideImage)}
                     className="!h-full !w-full !aspect-auto"
                   />
                 )}

@@ -2,10 +2,11 @@ import { CONFIG } from '../../config';
 import { getCachedBookCoverLookup, setCachedBookCoverLookup } from '../../db';
 import { buildCoverIdUrl, pickFirstIsbn, sanitizeIsbn } from '../../utils/bookCover';
 import { dedupeLanguages, normalizePosterUrl } from '../../utils/format';
+import { resolveBook } from '../resolveBook';
 import { extractYear, fetchWithTimeout, type NormalizedMediaItem } from './types';
 
 export const OPEN_LIBRARY_SEARCH_FIELDS =
-  'key,title,author_name,first_publish_year,cover_i,cover_edition_key,isbn,language,number_of_pages_median';
+  'key,title,author_name,first_publish_year,cover_i,cover_edition_key,isbn,edition_count,language,number_of_pages_median';
 
 interface OpenLibraryDoc {
   key?: string;
@@ -15,6 +16,7 @@ interface OpenLibraryDoc {
   cover_i?: number;
   cover_edition_key?: string;
   isbn?: string[];
+  edition_count?: number;
   number_of_pages_median?: number;
   language?: string[];
 }
@@ -184,6 +186,7 @@ export async function lookupOpenLibraryBookCover(
     olWorkKey?: string;
     title: string;
     author?: string;
+    year?: string | number;
     bypassCache?: boolean;
   },
   signal?: AbortSignal
@@ -217,38 +220,53 @@ export async function lookupOpenLibraryBookCover(
   let isbn: string | undefined;
   let olWorkKey: string | undefined = cleanWorkKey;
 
-  const searchQuery = cleanWorkKey
-    ? `key:/works/${cleanWorkKey}`
-    : [cleanTitle, cleanAuthor].filter(Boolean).join(' ');
+  if (cleanWorkKey) {
+    try {
+      const searchUrl = new URL(CONFIG.OPEN_LIBRARY_SEARCH_URL);
+      searchUrl.searchParams.set('q', `key:/works/${cleanWorkKey}`);
+      searchUrl.searchParams.set('limit', '1');
+      searchUrl.searchParams.set('fields', OPEN_LIBRARY_SEARCH_FIELDS);
 
-  try {
-    const searchUrl = new URL(CONFIG.OPEN_LIBRARY_SEARCH_URL);
-    searchUrl.searchParams.set('q', searchQuery);
-    searchUrl.searchParams.set('limit', '1');
-    searchUrl.searchParams.set('fields', OPEN_LIBRARY_SEARCH_FIELDS);
+      const res = await fetchWithTimeout(
+        searchUrl.toString(),
+        { signal, headers: { Accept: 'application/json' } },
+        CONFIG.REQUEST_TIMEOUT_MS
+      );
 
-    const res = await fetchWithTimeout(
-      searchUrl.toString(),
-      { signal, headers: { Accept: 'application/json' } },
-      CONFIG.REQUEST_TIMEOUT_MS
-    );
-
-    if (res.ok) {
-      const data = (await res.json()) as OpenLibraryResponse;
-      const doc = data.docs?.[0];
-      if (doc) {
-        if (!olWorkKey && doc.key) {
-          olWorkKey = parseOpenLibraryWorkKey(doc.key) ?? undefined;
+      if (res.ok) {
+        const data = (await res.json()) as OpenLibraryResponse;
+        const doc = data.docs?.[0];
+        if (doc) {
+          if (typeof doc.cover_i === 'number' && doc.cover_i > 0) {
+            coverId = Math.round(doc.cover_i);
+          }
+          coverEditionKey = parseEditionKey(doc.cover_edition_key);
+          isbn = pickFirstIsbn(doc.isbn);
         }
-        if (typeof doc.cover_i === 'number' && doc.cover_i > 0) {
-          coverId = Math.round(doc.cover_i);
-        }
-        coverEditionKey = parseEditionKey(doc.cover_edition_key);
-        isbn = pickFirstIsbn(doc.isbn);
       }
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') throw err;
     }
-  } catch (err) {
-    if (err instanceof DOMException && err.name === 'AbortError') throw err;
+  } else {
+    // No work key: use strict field-specific resolver; never guess from loose q= search
+    try {
+      const match = await resolveBook(
+        {
+          title: cleanTitle,
+          author: cleanAuthor || undefined,
+          year: options.year,
+        },
+        signal
+      );
+      if (!match) return null;
+      olWorkKey = match.olWorkKey;
+      coverId = match.coverId;
+      coverEditionKey = match.coverEditionKey;
+      isbn = match.isbn;
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') throw err;
+      return null;
+    }
   }
 
   // Fallback to work endpoint when search doc did not return cover_i
@@ -355,11 +373,35 @@ export async function lookupOpenLibraryPageCount(
   return null;
 }
 
+export async function getOpenLibraryWorkTitle(
+  olWorkKey: string,
+  signal?: AbortSignal
+): Promise<string | null> {
+  const cleanKey = parseOpenLibraryWorkKey(olWorkKey);
+  if (!cleanKey) return null;
+
+  try {
+    const res = await fetchWithTimeout(
+      `${CONFIG.OPEN_LIBRARY_BASE_URL}/works/${cleanKey}.json`,
+      { signal, headers: { Accept: 'application/json' } },
+      CONFIG.REQUEST_TIMEOUT_MS
+    );
+    if (!res.ok) return null;
+    const work = (await res.json()) as OpenLibraryWork;
+    const trimmed = work.title?.trim();
+    return trimmed ? trimmed : null;
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') throw err;
+    return null;
+  }
+}
+
 export async function getOpenLibraryBookDetails(
   externalId: string,
   fallbackTitle?: string,
   signal?: AbortSignal,
-  fallbackAuthor?: string
+  fallbackAuthor?: string,
+  fallbackYear?: string | number
 ): Promise<NormalizedMediaItem | null> {
   let workKey = parseOpenLibraryWorkKey(externalId);
   let title = fallbackTitle?.trim() || 'Untitled';
@@ -377,15 +419,11 @@ export async function getOpenLibraryBookDetails(
   let olRating: number | undefined;
   let olRatingCount: number | undefined;
 
-  // Step 1: Search doc for median pages, languages, authors, cover_i, cover_edition_key, isbn, and workKey rescue
-  const searchQuery = workKey
-    ? `key:/works/${workKey}`
-    : [fallbackTitle?.trim(), fallbackAuthor?.trim()].filter(Boolean).join(' ');
-
-  if (searchQuery) {
+  // Step 1: Exact lookup by workKey, OR strict field-specific resolveBook when no key exists
+  if (workKey) {
     try {
       const searchUrl = new URL(CONFIG.OPEN_LIBRARY_SEARCH_URL);
-      searchUrl.searchParams.set('q', searchQuery);
+      searchUrl.searchParams.set('q', `key:/works/${workKey}`);
       searchUrl.searchParams.set('limit', '1');
       searchUrl.searchParams.set('fields', OPEN_LIBRARY_SEARCH_FIELDS);
       const res = await fetchWithTimeout(
@@ -398,9 +436,6 @@ export async function getOpenLibraryBookDetails(
         const doc = data.docs?.[0];
         if (doc) {
           if (doc.title) title = doc.title;
-          if (!workKey && doc.key) {
-            workKey = parseOpenLibraryWorkKey(doc.key);
-          }
           if (typeof doc.cover_i === 'number' && doc.cover_i > 0) {
             coverId = Math.round(doc.cover_i);
             posterUrl = buildOpenLibraryCoverUrl(coverId);
@@ -422,6 +457,33 @@ export async function getOpenLibraryBookDetails(
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') throw err;
     }
+  } else if (fallbackTitle?.trim()) {
+    try {
+      const match = await resolveBook(
+        {
+          title: fallbackTitle.trim(),
+          author: fallbackAuthor?.trim() || undefined,
+          year: fallbackYear,
+        },
+        signal
+      );
+      if (!match) return null;
+      workKey = match.olWorkKey;
+      title = match.title;
+      coverId = match.coverId;
+      posterUrl = buildOpenLibraryCoverUrl(coverId);
+      coverEditionKey = match.coverEditionKey;
+      isbn = match.isbn;
+      releaseYear = match.firstPublishYear;
+      authors = match.authors;
+      pageCount = match.pageCount;
+      languages = match.languages;
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') throw err;
+      return null;
+    }
+  } else {
+    return null;
   }
 
   if (workKey) {

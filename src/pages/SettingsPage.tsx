@@ -13,6 +13,8 @@ import {
   Lightbulb,
   Loader2,
   RotateCcw,
+  ScanSearch,
+  ShieldCheck,
   Trash2,
   Upload,
   XCircle,
@@ -26,6 +28,7 @@ import type {
   ThemeMode,
 } from '../types';
 import { formatDisplayDate } from '../utils/date';
+import type { LinkRecheckProgress, LinkRecheckResult } from '../utils/linkState';
 import { Chips, type ChipOption } from '../components/Chips';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import type { FeedbackMode } from '../components/FeedbackSheet';
@@ -68,6 +71,8 @@ export interface PosterFixProgress {
 interface SettingsPageProps {
   theme: ThemeMode;
   onThemeChange: (theme: ThemeMode) => void;
+  showWishlistCount: boolean;
+  onSetShowWishlistCount: (visible: boolean) => void;
   imageVisibility: ImageVisibilitySettings;
   onSetTypeImageVisible: (type: EntryType, visible: boolean) => void;
   entryCount: number;
@@ -80,6 +85,10 @@ interface SettingsPageProps {
   onImportFile: (file: File) => Promise<void>;
   onLoadSampleData: () => Promise<void>;
   onFixMissingPosters: (onProgress: (progress: PosterFixProgress) => void) => Promise<void>;
+  onRecheckLinkedDetails: (
+    onProgress: (progress: LinkRecheckProgress) => void
+  ) => Promise<LinkRecheckResult>;
+  onOpenPosterCheck: () => void;
   onDeleteAll: () => Promise<void>;
   onBack: () => void;
   onOpenFeedback: (mode: FeedbackMode) => void;
@@ -89,6 +98,8 @@ interface SettingsPageProps {
 export function SettingsPage({
   theme,
   onThemeChange,
+  showWishlistCount,
+  onSetShowWishlistCount,
   imageVisibility,
   onSetTypeImageVisible,
   entryCount,
@@ -101,6 +112,8 @@ export function SettingsPage({
   onImportFile,
   onLoadSampleData,
   onFixMissingPosters,
+  onRecheckLinkedDetails,
+  onOpenPosterCheck,
   onDeleteAll,
   onBack,
   onOpenFeedback,
@@ -111,11 +124,13 @@ export function SettingsPage({
   const closingRef = useRef(false);
   const [closing, setClosing] = useState(false);
   const [busyAction, setBusyAction] = useState<
-    'export' | 'import' | 'sample' | 'delete' | 'test' | 'fixPosters' | null
+    'export' | 'import' | 'sample' | 'delete' | 'test' | 'fixPosters' | 'recheckLinks' | null
   >(null);
   const [deleteStep, setDeleteStep] = useState<0 | 1 | 2>(0);
   const [connectionResults, setConnectionResults] = useState<ConnectionCheckItem[] | null>(null);
   const [posterProgress, setPosterProgress] = useState<PosterFixProgress | null>(null);
+  const [recheckProgress, setRecheckProgress] = useState<LinkRecheckProgress | null>(null);
+  const [lastRecheckSummary, setLastRecheckSummary] = useState<string | null>(null);
 
   const platformLabel = Capacitor.isNativePlatform() ? 'Android' : 'Web';
   const omdbKeyLabel = CONFIG.OMDB_API_KEY ? 'detected' : 'missing';
@@ -211,6 +226,19 @@ export function SettingsPage({
     }
   };
 
+  const handleRecheckLinks = async () => {
+    setBusyAction('recheckLinks');
+    setLastRecheckSummary(null);
+    setRecheckProgress({ done: 0, total: 0 });
+    try {
+      const result = await onRecheckLinkedDetails((progress) => setRecheckProgress(progress));
+      setLastRecheckSummary(result.summary);
+    } finally {
+      setBusyAction(null);
+      setRecheckProgress(null);
+    }
+  };
+
   const handleFinalDelete = async () => {
     setDeleteStep(0);
     setBusyAction('delete');
@@ -258,6 +286,38 @@ export function SettingsPage({
             ariaLabel="App theme"
             size="md"
           />
+          <div className="overflow-hidden rounded-[20px] bg-surface shadow-[0_1px_4px_rgba(31,29,26,0.04)] dark:bg-surface-dark">
+            <button
+              type="button"
+              role="switch"
+              aria-checked={showWishlistCount}
+              onClick={() => onSetShowWishlistCount(!showWishlistCount)}
+              className="flex min-h-[56px] w-full items-center gap-3.5 px-4 py-3 text-left transition-colors hover:bg-surface-muted/55 active:bg-surface-muted dark:hover:bg-surface-muted-dark/55"
+            >
+              <div className="min-w-0 flex-1">
+                <p className="text-[15px] font-medium text-ink dark:text-ink-dark">
+                  Show wishlist count
+                </p>
+                <p className="text-[12px] text-ink-muted dark:text-ink-muted-dark">
+                  Show the number of wishlisted titles on the heart icon
+                </p>
+              </div>
+              <span
+                aria-hidden="true"
+                className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors duration-200 ${
+                  showWishlistCount
+                    ? 'bg-accent dark:bg-accent-dark'
+                    : 'bg-[#D5CFC4] dark:bg-[#3A352E]'
+                }`}
+              >
+                <span
+                  className={`inline-block h-5 w-5 rounded-full bg-white shadow-sm transition-transform duration-200 ${
+                    showWishlistCount ? 'translate-x-6' : 'translate-x-1'
+                  }`}
+                />
+              </span>
+            </button>
+          </div>
           <PWAInstallRow />
         </section>
 
@@ -532,6 +592,89 @@ export function SettingsPage({
                       style={{
                         width: `${Math.round(
                           (posterProgress.done / posterProgress.total) * 100
+                        )}%`,
+                      }}
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Poster check */}
+            <button
+              type="button"
+              disabled={busyAction !== null}
+              onClick={onOpenPosterCheck}
+              className="flex min-h-[56px] w-full items-center gap-3.5 px-4 py-3 text-left transition-colors hover:bg-surface-muted/55 active:bg-surface-muted disabled:opacity-45 dark:hover:bg-surface-muted-dark/55"
+            >
+              <ScanSearch
+                className="h-[18px] w-[18px] shrink-0 text-accent dark:text-accent-dark"
+                aria-hidden="true"
+              />
+              <div className="min-w-0 flex-1">
+                <p className="text-[15px] font-medium text-ink dark:text-ink-dark">
+                  Poster check
+                </p>
+                <p className="text-[12px] text-ink-muted dark:text-ink-muted-dark">
+                  Inspect cached posters, spot broken links, and retry failed ones
+                </p>
+              </div>
+              <ChevronRight
+                className="h-4 w-4 shrink-0 text-ink-muted/70 dark:text-ink-muted-dark/60"
+                aria-hidden="true"
+              />
+            </button>
+
+            {/* Re-check linked details */}
+            <div className="flex flex-col">
+              <button
+                type="button"
+                disabled={busyAction !== null}
+                onClick={() => void handleRecheckLinks()}
+                className="flex min-h-[56px] w-full items-center gap-3.5 px-4 py-3 text-left transition-colors hover:bg-surface-muted/55 active:bg-surface-muted disabled:opacity-45 dark:hover:bg-surface-muted-dark/55"
+              >
+                {busyAction === 'recheckLinks' ? (
+                  <Loader2
+                    className="h-[18px] w-[18px] shrink-0 animate-spin text-accent dark:text-accent-dark"
+                    aria-hidden="true"
+                  />
+                ) : (
+                  <ShieldCheck
+                    className="h-[18px] w-[18px] shrink-0 text-accent dark:text-accent-dark"
+                    aria-hidden="true"
+                  />
+                )}
+                <div className="min-w-0 flex-1">
+                  <p className="text-[15px] font-medium text-ink dark:text-ink-dark">
+                    {busyAction === 'recheckLinks'
+                      ? 'Re-checking linked details…'
+                      : 'Re-check linked details'}
+                  </p>
+                  <p className="text-[12px] text-ink-muted dark:text-ink-muted-dark">
+                    {lastRecheckSummary ??
+                      'Verify automatically matched entries and clear wrong metadata'}
+                  </p>
+                </div>
+              </button>
+
+              {recheckProgress && recheckProgress.total > 0 && (
+                <div className="flex flex-col gap-1.5 border-t border-hairline/70 px-4 py-2.5 dark:border-hairline-dark/70">
+                  <div className="flex items-center justify-between gap-3 text-[12px] tabular-nums text-ink-muted dark:text-ink-muted-dark">
+                    <span className="min-w-0 truncate">
+                      {recheckProgress.currentTitle
+                        ? `Checking ${recheckProgress.currentTitle}`
+                        : 'Checking linked details'}
+                    </span>
+                    <span className="shrink-0">
+                      {recheckProgress.done} / {recheckProgress.total}
+                    </span>
+                  </div>
+                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-muted dark:bg-surface-muted-dark">
+                    <div
+                      className="h-full rounded-full bg-accent transition-transform duration-200 dark:bg-accent-dark"
+                      style={{
+                        width: `${Math.round(
+                          (recheckProgress.done / recheckProgress.total) * 100
                         )}%`,
                       }}
                     />

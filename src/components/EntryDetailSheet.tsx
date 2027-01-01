@@ -3,13 +3,16 @@ import { Capacitor } from '@capacitor/core';
 import { Browser } from '@capacitor/browser';
 import {
   ExternalLink,
+  Link2,
   Loader2,
   MoreVertical,
   Pencil,
   RefreshCw,
   RotateCcw,
+  Share2,
   Star,
   Trash2,
+  Unlink,
   X,
 } from 'lucide-react';
 import type { Entry } from '../types';
@@ -21,6 +24,8 @@ import {
   formatSeasonRanges,
   formatYearDisplay,
 } from '../utils/format';
+import { hasAnyLinkedData, isSampleItem, shouldHideItemArtwork } from '../utils/linkState';
+import { getEntryPosterCacheKey } from '../utils/posterCache';
 import { getTypeLabel } from '../utils/summary';
 import { BookCover } from './BookCover';
 import { BottomSheet } from './BottomSheet';
@@ -43,6 +48,9 @@ interface EntryDetailSheetProps {
   isDark: boolean;
   onClose: () => void;
   onEdit: (entry: Entry) => void;
+  onShareCard?: (entry: Entry) => void;
+  onChangeLinkedTitle?: (entry: Entry) => void;
+  onUnlink?: (entry: Entry) => void;
   onDelete: (id: string) => void;
   onRefreshDetails: (entry: Entry, manual: boolean) => Promise<boolean>;
   hideImage?: boolean;
@@ -50,6 +58,7 @@ interface EntryDetailSheetProps {
 }
 
 export function canFetchDetails(entry: Entry): boolean {
+  if (isSampleItem(entry)) return false;
   return Boolean(
     entry.needsRefresh ||
       entry.externalId.trim() ||
@@ -60,6 +69,8 @@ export function canFetchDetails(entry: Entry): boolean {
 }
 
 export function isMissingRichFields(entry: Entry): boolean {
+  if (isSampleItem(entry)) return false;
+  if (entry.linkState === 'unresolved') return false;
   if (entry.needsRefresh) return true;
   if (entry.type === 'book') {
     return (
@@ -174,12 +185,16 @@ export function EntryDetailSheet({
   isDark,
   onClose,
   onEdit,
+  onShareCard,
+  onChangeLinkedTitle,
+  onUnlink,
   onDelete,
   onRefreshDetails,
   hideImage = false,
   zIndexClass = 'z-50',
 }: EntryDetailSheetProps) {
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [unlinkConfirmOpen, setUnlinkConfirmOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [fetchFailed, setFetchFailed] = useState(false);
@@ -188,6 +203,7 @@ export function EntryDetailSheet({
 
   useEffect(() => {
     setConfirmOpen(false);
+    setUnlinkConfirmOpen(false);
     setMenuOpen(false);
     setFetchFailed(false);
   }, [entry?.id]);
@@ -523,6 +539,48 @@ export function EntryDetailSheet({
                 <span>Refresh details</span>
               </button>
             )}
+            {onShareCard && (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setMenuOpen(false);
+                  onShareCard(entry);
+                }}
+                className="flex min-h-[44px] w-full items-center gap-3 px-4 text-left text-[14px] font-medium text-ink transition-colors hover:bg-surface-muted dark:text-ink-dark dark:hover:bg-surface-muted-dark"
+              >
+                <Share2 className="h-4 w-4 shrink-0 text-accent dark:text-accent-dark" aria-hidden="true" />
+                <span>Share as card</span>
+              </button>
+            )}
+            {onChangeLinkedTitle && (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setMenuOpen(false);
+                  onChangeLinkedTitle(entry);
+                }}
+                className="flex min-h-[44px] w-full items-center gap-3 px-4 text-left text-[14px] font-medium text-ink transition-colors hover:bg-surface-muted dark:text-ink-dark dark:hover:bg-surface-muted-dark"
+              >
+                <Link2 className="h-4 w-4 shrink-0 text-accent dark:text-accent-dark" aria-hidden="true" />
+                <span>Change linked title</span>
+              </button>
+            )}
+            {onUnlink && hasAnyLinkedData(entry) && (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setMenuOpen(false);
+                  setUnlinkConfirmOpen(true);
+                }}
+                className="flex min-h-[44px] w-full items-center gap-3 px-4 text-left text-[14px] font-medium text-ink transition-colors hover:bg-surface-muted dark:text-ink-dark dark:hover:bg-surface-muted-dark"
+              >
+                <Unlink className="h-4 w-4 shrink-0 text-accent dark:text-accent-dark" aria-hidden="true" />
+                <span>Unlink</span>
+              </button>
+            )}
             <button
               type="button"
               role="menuitem"
@@ -575,25 +633,27 @@ export function EntryDetailSheet({
                     coverEditionKey={entry.coverEditionKey}
                     isbn={entry.isbn}
                     posterUrl={entry.posterUrl}
+                    cacheKey={getEntryPosterCacheKey(entry.id)}
                     creator={entry.creator}
                     releaseYear={entry.releaseYear}
                     isDark={isDark}
                     size="sm"
-                    hideImage={hideImage}
-                    hidePlaceholderText={!hideImage}
+                    hideImage={shouldHideItemArtwork(entry, hideImage)}
+                    hidePlaceholderText={!shouldHideItemArtwork(entry, hideImage)}
                   />
                 ) : (
                   <PosterImage
                     title={entry.title}
                     posterUrl={entry.posterUrl}
+                    cacheKey={getEntryPosterCacheKey(entry.id)}
                     creator={entry.creator}
                     releaseYear={entry.releaseYear}
                     type={entry.type}
                     isDark={isDark}
                     size="sm"
                     loading="eager"
-                    hideImage={hideImage}
-                    hidePlaceholderText={!hideImage}
+                    hideImage={shouldHideItemArtwork(entry, hideImage)}
+                    hidePlaceholderText={!shouldHideItemArtwork(entry, hideImage)}
                   />
                 )}
               </div>
@@ -633,6 +693,23 @@ export function EntryDetailSheet({
                 </div>
               </div>
             </div>
+
+            {/* Calm notice when automatic matching could not verify the title */}
+            {entry.linkState === 'unresolved' && onChangeLinkedTitle && (
+              <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-hairline bg-surface-muted/55 px-3.5 py-2.5 text-[13px] dark:border-hairline-dark dark:bg-surface-muted-dark/50">
+                <span className="text-ink-muted dark:text-ink-muted-dark">
+                  Details not verified
+                </span>
+                <button
+                  type="button"
+                  onClick={() => onChangeLinkedTitle(entry)}
+                  className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-xl bg-accent/12 px-3 text-[12.5px] font-semibold text-accent transition-colors hover:bg-accent/20 dark:bg-accent-dark/15 dark:text-accent-dark"
+                >
+                  <Link2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Link to the right title</span>
+                </button>
+              </div>
+            )}
 
             {/* Skeleton loader while fetching missing details */}
             {refreshing && <DetailSkeleton />}
@@ -743,6 +820,26 @@ export function EntryDetailSheet({
           if (entry) {
             setConfirmOpen(false);
             onDelete(entry.id);
+          }
+        }}
+      />
+
+      <ConfirmDialog
+        open={unlinkConfirmOpen}
+        title="Unlink title details?"
+        description={
+          entry
+            ? `Remove fetched details and cover art from "${entry.title}"? Your rating, date, remarks, and other notes will be kept.`
+            : ''
+        }
+        confirmLabel="Unlink"
+        cancelLabel="Cancel"
+        destructive
+        onCancel={() => setUnlinkConfirmOpen(false)}
+        onConfirm={() => {
+          if (entry && onUnlink) {
+            setUnlinkConfirmOpen(false);
+            onUnlink(entry);
           }
         }}
       />

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { getBookCoverCandidates, rememberFailedIsbn } from '../utils/bookCover';
+import { useCachedPosterUrl } from '../utils/posterCache';
 import { PosterPlaceholder } from './PosterPlaceholder';
 
 interface BookCoverProps {
@@ -8,6 +9,7 @@ interface BookCoverProps {
   coverEditionKey?: string;
   isbn?: string;
   posterUrl?: string;
+  cacheKey?: string;
   creator?: string;
   releaseYear?: string;
   isDark: boolean;
@@ -21,8 +23,9 @@ interface BookCoverProps {
  * Shared Open Library book cover component used across suggestions, tiles,
  * Timeline stacks, and the book detail sheet.
  *
- * Uses a plain <img> with referrerPolicy="no-referrer", loading="lazy", and
- * decoding="async", never setting crossOrigin. Falls through candidates:
+ * Checks local IndexedDB posterCache first, falling back to plain <img>
+ * candidates with referrerPolicy="no-referrer", loading="lazy", and
+ * decoding="async" (never setting crossOrigin):
  * (a) /b/id/{cover_i}-M.jpg?default=false
  * (b) /b/olid/{cover_edition_key}-M.jpg?default=false
  * (c) /b/isbn/{isbn}-M.jpg?default=false (last resort, remembered if failed)
@@ -33,6 +36,7 @@ export function BookCover({
   coverEditionKey,
   isbn,
   posterUrl,
+  cacheKey,
   creator,
   releaseYear,
   isDark,
@@ -64,15 +68,23 @@ export function BookCover({
   }, [candidatesKey]);
 
   const activeCandidate = candidates[candidateIndex];
-  const showImage = !hideImage && Boolean(activeCandidate);
+  const resolvedUrl = useCachedPosterUrl(cacheKey, activeCandidate?.url, hideImage);
+  const isBlobUrl = Boolean(resolvedUrl?.startsWith('blob:'));
+  const showImage = !hideImage && Boolean(resolvedUrl);
   const showSkeleton = showImage && !loaded;
 
+  useEffect(() => {
+    setLoaded(false);
+  }, [resolvedUrl]);
+
   const advanceFallback = () => {
-    if (activeCandidate?.step === 'c') {
+    if (!isBlobUrl && activeCandidate?.step === 'c') {
       rememberFailedIsbn(isbn);
     }
     setLoaded(false);
-    setCandidateIndex((prev) => prev + 1);
+    if (!isBlobUrl) {
+      setCandidateIndex((prev) => prev + 1);
+    }
   };
 
   return (
@@ -96,10 +108,10 @@ export function BookCover({
         />
       )}
 
-      {showImage && activeCandidate && (
+      {showImage && resolvedUrl && (
         <img
-          key={activeCandidate.url}
-          src={activeCandidate.url}
+          key={resolvedUrl}
+          src={resolvedUrl}
           alt={`${title} cover`}
           loading="lazy"
           decoding="async"

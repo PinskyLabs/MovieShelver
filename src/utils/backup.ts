@@ -7,11 +7,13 @@ import type {
   Entry,
   EntrySource,
   EntryType,
+  LinkState,
   WishlistItem,
   YearNote,
 } from '../types';
 import { DEFAULT_WISHLIST_PRIORITY_ID } from '../config';
 import { normalizeImageVisibility } from '../hooks/useImageVisibility';
+import { normalizeShowWishlistCount } from '../hooks/useShowWishlistCount';
 import { toLocalISODate } from './date';
 import { dedupeLanguages, isLegacyBlockedPosterUrl, normalizePosterUrl } from './format';
 import { normalizeTitle } from './match';
@@ -115,6 +117,13 @@ function normalizeImdbId(value: unknown): string | undefined {
   return undefined;
 }
 
+const VALID_LINK_STATES = new Set<LinkState>(['picked', 'manual', 'auto', 'unresolved', 'none']);
+
+function normalizeLinkState(value: unknown): LinkState | undefined {
+  if (typeof value !== 'string') return undefined;
+  return VALID_LINK_STATES.has(value as LinkState) ? (value as LinkState) : undefined;
+}
+
 function normalizeEntry(raw: Entry): Entry {
   const now = new Date().toISOString();
   const rawSource = String((raw as unknown as Record<string, unknown>).source ?? 'manual');
@@ -162,6 +171,9 @@ function normalizeEntry(raw: Entry): Entry {
     posterUrl: normalizePosterUrl(rawPoster),
     externalId,
     source,
+    linkState: normalizeLinkState(raw.linkState),
+    metaTitle: toNonEmptyString(raw.metaTitle),
+    isSample: raw.isSample === true ? true : undefined,
     releaseYear: toNonEmptyString(raw.releaseYear),
     creator: toNonEmptyString(raw.creator),
     rating: Math.min(5, Math.max(1, Math.round(raw.rating))),
@@ -247,6 +259,9 @@ function normalizeWishlistItem(raw: WishlistItem): WishlistItem {
     createdAt: typeof raw.createdAt === 'string' ? raw.createdAt : now,
     updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : now,
     source: source ?? (imdbId ? 'omdb' : olWorkKey ? 'openlibrary' : undefined),
+    linkState: normalizeLinkState(raw.linkState),
+    metaTitle: toNonEmptyString(raw.metaTitle),
+    isSample: raw.isSample === true ? true : undefined,
     externalId: externalId ?? (imdbId ? imdbId : olWorkKey ? `ol-${olWorkKey}` : undefined),
     posterUrl: normalizePosterUrl(rawPoster),
     releaseYear: toNonEmptyString(raw.releaseYear),
@@ -311,6 +326,7 @@ export function parseBackupFile(rawText: string): BackupPayload {
     const settingsObj = rawSettings as Record<string, unknown>;
     settings = {
       imageVisibility: normalizeImageVisibility(settingsObj.imageVisibility),
+      showWishlistCount: normalizeShowWishlistCount(settingsObj.showWishlistCount),
     };
   }
 

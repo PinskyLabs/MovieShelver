@@ -4,6 +4,8 @@ export type ProviderId = 'omdb' | 'openlibrary';
 
 export type EntrySource = ProviderId | 'manual';
 
+export type LinkState = 'picked' | 'manual' | 'auto' | 'unresolved' | 'none';
+
 export type SortOption = 'recent' | 'rating' | 'alpha';
 
 export type ThemeMode = 'system' | 'light' | 'dark';
@@ -18,6 +20,9 @@ export interface Entry {
   posterUrl?: string;
   externalId: string; // imdbId for OMDb entries, ol-{workKey} for Open Library
   source: EntrySource;
+  linkState?: LinkState;
+  metaTitle?: string; // Title of the external record the metadata came from
+  isSample?: boolean; // Bundled sample entry (never hits network, placeholder art)
   releaseYear?: string;
   creator?: string;
   rating: number; // 1–5 whole stars
@@ -79,6 +84,7 @@ export interface EntryDetails {
   // Movie & TV rich details
   imdbId?: string;
   title?: string;
+  metaTitle?: string;
   plot?: string;
   director?: string;
   writers?: string[];
@@ -122,6 +128,13 @@ export interface BookDetailsCacheRecord {
   cachedAt: string; // ISO timestamp
 }
 
+export interface PosterCacheRecord {
+  key: string; // "entry:{id}" or "wishlist:{id}"
+  blob: Blob;
+  sourceUrl: string;
+  savedAt: string; // ISO timestamp
+}
+
 export interface YearNote {
   year: number;
   text: string;
@@ -154,6 +167,7 @@ export interface ImageVisibilitySettings {
 
 export interface BackupSettings {
   imageVisibility?: ImageVisibilitySettings;
+  showWishlistCount?: boolean;
 }
 
 export interface WishlistItem {
@@ -168,6 +182,9 @@ export interface WishlistItem {
 
   // Optional linked metadata (mirrors Entry fields)
   source?: EntrySource;
+  linkState?: LinkState;
+  metaTitle?: string;
+  isSample?: boolean;
   externalId?: string;
   posterUrl?: string;
   releaseYear?: string;

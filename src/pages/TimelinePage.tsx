@@ -151,7 +151,7 @@ export function TimelinePage({
 
           <div className="flex flex-1 snap-start flex-col pt-4">
             <header className="pb-5">
-              <h1 className="font-display text-[36px] font-semibold leading-[32px] tracking-tight text-ink dark:text-ink-dark">
+              <h1 className="font-display text-[32px] font-semibold leading-[42px] tracking-tight text-ink dark:text-ink-dark">
                 Timeline
               </h1>
               <p className="mt-1 text-[14px] leading-[32px] text-ink-muted dark:text-ink-muted-dark">

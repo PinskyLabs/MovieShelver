@@ -19,6 +19,7 @@ import {
   exportAllData,
   getCachedBookDetails,
   getCachedOmdbDetails,
+  getPosterCacheRecord,
   importBackupData,
   saveEntry,
   saveEntryAndRemoveWishlistItems,
@@ -31,6 +32,7 @@ import { buildSampleEntries, buildSampleWishlistItems } from './data/sampleData'
 import { useBackButton } from './hooks/useBackButton';
 import { useImageVisibility } from './hooks/useImageVisibility';
 import { useOnlineStatus } from './hooks/useOnlineStatus';
+import { useShowWishlistCount } from './hooks/useShowWishlistCount';
 import { useSimulatedDate } from './hooks/useSimulatedDate';
 import { useTheme } from './hooks/useTheme';
 import type {
@@ -38,12 +40,24 @@ import type {
   EntryDetails,
   EntryType,
   SortOption,
+  Suggestion,
   TabKey,
   WishlistItem,
 } from './types';
 import { exportBackupFile, parseBackupFile } from './utils/backup';
 import { getEntryYear } from './utils/date';
 import { isLegacyBlockedPosterUrl } from './utils/format';
+import {
+  buildEntryPatchFromSuggestion,
+  buildUnlinkedEntryPatch,
+  buildUnlinkedWishlistPatch,
+  buildWishlistPatchFromSuggestion,
+  isSampleItem,
+  isTrustedLink,
+  recheckLinkedDetails,
+  type LinkRecheckProgress,
+  type LinkRecheckResult,
+} from './utils/linkState';
 import {
   buildEntryMatchIndex,
   findMatchesInIndex,
@@ -52,18 +66,27 @@ import {
   mergeEmptyEntryFields,
   mergeWatchedSeasons,
 } from './utils/match';
+import {
+  cacheItemPoster,
+  getEntryPosterCacheKey,
+  getItemPosterCandidates,
+  getWishlistPosterCacheKey,
+} from './utils/posterCache';
 import { getTypeLabel } from './utils/summary';
 import { AlreadyOnShelfDialog } from './components/AlreadyOnShelfDialog';
 import { BottomNav } from './components/BottomNav';
 import { ConfirmDialog } from './components/ConfirmDialog';
 import { EntryDetailSheet } from './components/EntryDetailSheet';
 import { FeedbackSheet, type FeedbackMode } from './components/FeedbackSheet';
+import { LinkTitleSheet } from './components/LinkTitleSheet';
 import { MediaDetailPage } from './components/MediaDetailPage';
-import { Toast } from './components/Toast';
+import { Toast, type ToastState } from './components/Toast';
 import { WishlistDetailView } from './components/WishlistDetailView';
 import { WishlistFormPage } from './components/WishlistFormPage';
+import { PosterCheckPage } from './pages/PosterCheckPage';
 import { RecordPage, type DuplicateFormChanges } from './pages/RecordPage';
 import { SettingsPage, type PosterFixProgress } from './pages/SettingsPage';
+import { ShareCardPage } from './pages/ShareCardPage';
 import { ThisYearPage } from './pages/ThisYearPage';
 import { TimelinePage } from './pages/TimelinePage';
 import { WishlistPage } from './pages/WishlistPage';
@@ -79,6 +102,7 @@ function buildEntryPatchFromDetails(entry: Entry, details: EntryDetails): Partia
   if (details.posterUrl) patch.posterUrl = details.posterUrl;
   if (details.releaseYear) patch.releaseYear = details.releaseYear;
   if (details.creator && !entry.creator) patch.creator = details.creator;
+  if (details.metaTitle ?? details.title) patch.metaTitle = details.metaTitle ?? details.title;
   if (details.languages && details.languages.length > 0) {
     patch.languages = details.languages;
     if (!entry.watchedLanguage) patch.watchedLanguage = details.languages[0];
@@ -132,6 +156,7 @@ function buildWishlistPatchFromDetails(
   if (details.posterUrl) patch.posterUrl = details.posterUrl;
   if (details.releaseYear) patch.releaseYear = details.releaseYear;
   if (details.creator && !item.creator) patch.creator = details.creator;
+  if (details.metaTitle ?? details.title) patch.metaTitle = details.metaTitle ?? details.title;
   if (details.languages && details.languages.length > 0) patch.languages = details.languages;
 
   if (item.type === 'book') {
@@ -174,6 +199,8 @@ function buildWishlistPatchFromDetails(
 export default function App() {
   const { theme, setTheme, isDark } = useTheme();
   const { imageVisibility, setTypeImageVisible, replaceImageVisibility } = useImageVisibility();
+  const { showWishlistCount, setShowWishlistCount, replaceShowWishlistCount } =
+    useShowWishlistCount();
   const {
     todayISO,
     currentYear,
@@ -185,6 +212,8 @@ export default function App() {
 
   const [activeTab, setActiveTab] = useState<TabKey>('current');
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [posterCheckOpen, setPosterCheckOpen] = useState(false);
+  const [cacheFillTrigger, setCacheFillTrigger] = useState(0);
   const [feedbackMode, setFeedbackMode] = useState<FeedbackMode | null>(null);
   const [searchQueries, setSearchQueries] = useState<Record<TabKey, string>>({
     timeline: '',
@@ -196,8 +225,9 @@ export default function App() {
   const [yearDetailSort, setYearDetailSort] = useState<SortOption>('rating');
   const [timelineDetail, setTimelineDetail] = useState<YearCategorySelection | null>(null);
 
-  // Sheet & full-screen Record / Wishlist form state
+  // Sheet & full-screen Record / Wishlist / Share card state
   const [detailEntryId, setDetailEntryId] = useState<string | null>(null);
+  const [shareCardEntryId, setShareCardEntryId] = useState<string | null>(null);
   const [recordOpen, setRecordOpen] = useState(false);
   const [recordSessionKey, setRecordSessionKey] = useState(0);
   const [editingEntry, setEditingEntry] = useState<Entry | null>(null);
@@ -214,15 +244,22 @@ export default function App() {
   const [confirmRemoveWishlistDup, setConfirmRemoveWishlistDup] = useState<WishlistItem | null>(
     null
   );
+  const [linkTarget, setLinkTarget] = useState<
+    | { kind: 'entry'; item: Entry }
+    | { kind: 'wishlist'; item: WishlistItem }
+    | null
+  >(null);
 
   // Toast state
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [toastState, setToastState] = useState<ToastState | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const recordCloseGuardRef = useRef<() => void>(() => setRecordOpen(false));
   const wishlistCloseGuardRef = useRef<() => void>(() => setWishlistFormOpen(false));
   const wishlistDetailCloseGuardRef = useRef<() => void>(() => setWishlistDetailId(null));
   const mediaDetailCloseGuardRef = useRef<() => void>(() => setDetailEntryId(null));
   const settingsCloseGuardRef = useRef<() => void>(() => setSettingsOpen(false));
+  const posterCheckCloseGuardRef = useRef<() => void>(() => setPosterCheckOpen(false));
+  const shareCardCloseGuardRef = useRef<() => void>(() => setShareCardEntryId(null));
   const searchClearRefs = useRef<Record<TabKey, () => void>>({
     timeline: () => {},
     current: () => {},
@@ -231,6 +268,8 @@ export default function App() {
   const bgAttemptedRef = useRef<Set<string>>(new Set());
   const metaBackfillAttemptedRef = useRef<Set<string>>(new Set());
   const wishlistBackfillAttemptedRef = useRef<Set<string>>(new Set());
+  const posterCacheAttemptedRef = useRef<Set<string>>(new Set());
+  const linkRepairStartedRef = useRef(false);
 
   // Hide Capacitor splash screen once React has mounted
   useEffect(() => {
@@ -239,20 +278,41 @@ export default function App() {
     }
   }, []);
 
-  // Reactive IndexedDB queries
-  const entries = useLiveQuery(() => db.entries.toArray(), [], [] as Entry[]);
+  // Reactive IndexedDB queries (undefined while initial load is in flight)
+  const rawEntries = useLiveQuery(() => db.entries.toArray());
+  const entries = useMemo(() => rawEntries ?? ([] as Entry[]), [rawEntries]);
+  const entriesLoaded = rawEntries !== undefined;
   const yearNotes = useLiveQuery(() => db.yearNotes.toArray(), [], []);
-  const wishlistItems = useLiveQuery(() => db.wishlist.toArray(), [], [] as WishlistItem[]);
+  const rawWishlistItems = useLiveQuery(() => db.wishlist.toArray());
+  const wishlistItems = useMemo(() => rawWishlistItems ?? ([] as WishlistItem[]), [rawWishlistItems]);
+  const wishlistLoaded = rawWishlistItems !== undefined;
+  const wishlistCount = useLiveQuery(() => db.wishlist.count());
 
-  const showToast = useCallback((message: string) => {
-    setToastMessage(message);
+  const showToastObj = useCallback((next: ToastState) => {
+    setToastState(next);
     if (toastTimerRef.current !== null) {
       window.clearTimeout(toastTimerRef.current);
     }
+    const duration = next.actionLabel ? 5000 : 2800;
     toastTimerRef.current = window.setTimeout(() => {
-      setToastMessage(null);
+      setToastState(null);
       toastTimerRef.current = null;
-    }, 2800);
+    }, duration);
+  }, []);
+
+  const showToast = useCallback(
+    (message: string) => {
+      showToastObj({ message });
+    },
+    [showToastObj]
+  );
+
+  const dismissToast = useCallback(() => {
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = null;
+    }
+    setToastState(null);
   }, []);
 
   useEffect(() => {
@@ -263,17 +323,50 @@ export default function App() {
     };
   }, []);
 
+  // One-time silent startup repair to verify sample entries and legacy auto-linked metadata
+  useEffect(() => {
+    if (!entriesLoaded || !wishlistLoaded) return;
+    if (linkRepairStartedRef.current) return;
+    try {
+      if (localStorage.getItem(CONFIG.LINK_REPAIR_VERSION_KEY)) return;
+    } catch {
+      return;
+    }
+
+    linkRepairStartedRef.current = true;
+    let cancelled = false;
+    void recheckLinkedDetails({ isCancelled: () => cancelled })
+      .then(() => {
+        if (cancelled) return;
+        try {
+          localStorage.setItem(CONFIG.LINK_REPAIR_VERSION_KEY, 'done');
+        } catch {
+          // Ignore storage quota errors
+        }
+      })
+      .catch(() => {
+        // Leave flag unset so next startup can retry
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [entriesLoaded, wishlistLoaded]);
+
   // Quietly resolve migrated entries marked needsRefresh or with legacy blocked poster URLs
   useEffect(() => {
     if (!CONFIG.OMDB_API_KEY) return;
     if (typeof navigator !== 'undefined' && !navigator.onLine) return;
 
-    const pending = entries.filter(
-      (entry) =>
-        entry.type !== 'book' &&
+    const pending = entries.filter((entry) => {
+      if (entry.type === 'book') return false;
+      if (isSampleItem(entry) || entry.linkState === 'unresolved') return false;
+      if (isTrustedLink(entry) && !entry.imdbId) return false;
+      return (
         !bgAttemptedRef.current.has(entry.id) &&
         (entry.needsRefresh === true || isLegacyBlockedPosterUrl(entry.posterUrl))
-    );
+      );
+    });
     if (pending.length === 0) return;
 
     for (const item of pending) {
@@ -288,6 +381,7 @@ export default function App() {
       while (!cancelled && queue.length > 0) {
         const target = queue.shift();
         if (!target) break;
+        const hadExactId = Boolean(target.imdbId);
         try {
           const details = await fetchEntryDetails(
             target.type,
@@ -301,9 +395,18 @@ export default function App() {
           if (details) {
             const patch = buildEntryPatchFromDetails(target, details);
             patch.needsRefresh = undefined;
+            if (!hadExactId && !isTrustedLink(target)) {
+              patch.linkState = 'auto';
+            }
             await updateEntryFields(target.id, patch);
+            void cacheItemPoster({ ...target, ...patch }, 'entry', { imageVisibility });
           } else {
-            await updateEntryFields(target.id, { needsRefresh: undefined });
+            // Never clear posterUrl or unlink entries that have an imdbId
+            const patch: Partial<Entry> = { needsRefresh: undefined };
+            if (!hadExactId && !isTrustedLink(target)) {
+              patch.linkState = 'unresolved';
+            }
+            await updateEntryFields(target.id, patch);
           }
         } catch {
           // Silently skip; user can still refresh manually later
@@ -326,6 +429,7 @@ export default function App() {
     if (typeof navigator !== 'undefined' && !navigator.onLine) return;
 
     const pending = entries.filter((entry) => {
+      if (isSampleItem(entry) || entry.linkState === 'unresolved') return false;
       if (metaBackfillAttemptedRef.current.has(entry.id)) return false;
       if (entry.type === 'movie') {
         return (
@@ -418,6 +522,7 @@ export default function App() {
     if (typeof navigator !== 'undefined' && !navigator.onLine) return;
 
     const pending = wishlistItems.filter((item) => {
+      if (isSampleItem(item) || item.linkState === 'unresolved') return false;
       if (!isWishlistItemLinked(item)) return false;
       if (wishlistBackfillAttemptedRef.current.has(item.id)) return false;
       if (item.type === 'book') {
@@ -508,6 +613,75 @@ export default function App() {
     };
   }, [activeTab, wishlistItems, isOnline]);
 
+  // Quietly fill the local IndexedDB posterCache in the background (1 req/sec).
+  // Skips already-cached items, sample/unresolved items, and types hidden in Settings.
+  useEffect(() => {
+    if (!entriesLoaded || !wishlistLoaded) return;
+    if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+
+    const targets: Array<{ item: Entry | WishlistItem; kind: 'entry' | 'wishlist'; key: string }> =
+      [];
+
+    for (const entry of entries) {
+      if (isSampleItem(entry) || entry.linkState === 'unresolved') continue;
+      if (!imageVisibility[entry.type]) continue;
+      if (getItemPosterCandidates(entry).length === 0) continue;
+      const key = getEntryPosterCacheKey(entry.id);
+      if (posterCacheAttemptedRef.current.has(key)) continue;
+      targets.push({ item: entry, kind: 'entry', key });
+    }
+
+    for (const item of wishlistItems) {
+      if (isSampleItem(item) || item.linkState === 'unresolved') continue;
+      if (!imageVisibility[item.type]) continue;
+      if (getItemPosterCandidates(item).length === 0) continue;
+      const key = getWishlistPosterCacheKey(item.id);
+      if (posterCacheAttemptedRef.current.has(key)) continue;
+      targets.push({ item, kind: 'wishlist', key });
+    }
+
+    if (targets.length === 0) return;
+
+    let cancelled = false;
+
+    const runPosterCacheFill = async () => {
+      let lastNetworkAt = 0;
+
+      for (const target of targets) {
+        if (cancelled) break;
+        if (typeof navigator !== 'undefined' && !navigator.onLine) break;
+        if (!imageVisibility[target.item.type]) continue;
+
+        const candidates = getItemPosterCandidates(target.item);
+        if (candidates.length === 0) continue;
+
+        // Skip entries already cached in posterCache with a valid matching sourceUrl
+        const existing = await getPosterCacheRecord(target.key);
+        if (cancelled) break;
+        if (existing?.blob && existing.blob.size > 0 && candidates.includes(existing.sourceUrl)) {
+          posterCacheAttemptedRef.current.add(target.key);
+          continue;
+        }
+
+        const elapsed = Date.now() - lastNetworkAt;
+        if (lastNetworkAt > 0 && elapsed < 1000) {
+          await new Promise((resolve) => window.setTimeout(resolve, 1000 - elapsed));
+        }
+        if (cancelled) break;
+
+        posterCacheAttemptedRef.current.add(target.key);
+        lastNetworkAt = Date.now();
+        await cacheItemPoster(target.item, target.kind, { imageVisibility });
+      }
+    };
+
+    void runPosterCacheFill();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [entriesLoaded, wishlistLoaded, entries, wishlistItems, imageVisibility, isOnline, cacheFillTrigger]);
+
   const currentYearEntries = useMemo(
     () => entries.filter((entry) => getEntryYear(entry.consumedAt) === currentYear),
     [entries, currentYear]
@@ -516,9 +690,12 @@ export default function App() {
   const missingPosterEligible = useMemo(
     () =>
       entries.filter((entry) => {
+        if (isSampleItem(entry) || entry.linkState === 'unresolved') return false;
         if (entry.type === 'book') {
+          if (isTrustedLink(entry) && !entry.olWorkKey?.trim()) return false;
           return (!entry.coverId || !entry.coverEditionKey) && entry.title.trim().length > 0;
         }
+        if (isTrustedLink(entry) && !entry.imdbId?.trim()) return false;
         return (
           (!entry.posterUrl || isLegacyBlockedPosterUrl(entry.posterUrl) || entry.needsRefresh) &&
           (entry.externalId.trim().length > 0 ||
@@ -551,22 +728,40 @@ export default function App() {
     return wishlistItems.find((item) => item.id === wishlistDetailId) ?? null;
   }, [wishlistItems, wishlistDetailId]);
 
+  const activeShareCardEntry = useMemo(() => {
+    if (!shareCardEntryId) return null;
+    return entries.find((entry) => entry.id === shareCardEntryId) ?? null;
+  }, [entries, shareCardEntryId]);
+
   const entryMatchIndex = useMemo(() => buildEntryMatchIndex(entries), [entries]);
   const activeWishlistMatchedEntry = useMemo(() => {
     if (!activeWishlistDetail) return null;
     return findMatchesInIndex(activeWishlistDetail, entryMatchIndex)[0] ?? null;
   }, [activeWishlistDetail, entryMatchIndex]);
+  const activeShareCardTimesCount = useMemo(() => {
+    if (!activeShareCardEntry) return 1;
+    const count = findMatchesInIndex(activeShareCardEntry, entryMatchIndex).length;
+    return count > 0 ? count : 1;
+  }, [activeShareCardEntry, entryMatchIndex]);
 
   // Android hardware back button handling:
-  // close top-most overlay first -> Feedback sheet -> Settings -> clear active search
+  // close top-most overlay first -> Share card -> Feedback sheet -> Settings -> clear active search
   // -> go back from year detail -> return to "This year" -> exit
   useBackButton(() => {
+    if (linkTarget !== null) {
+      setLinkTarget(null);
+      return true;
+    }
     if (confirmRemoveWishlistDup !== null) {
       setConfirmRemoveWishlistDup(null);
       return true;
     }
     if (wishlistDuplicateModal !== null) {
       setWishlistDuplicateModal(null);
+      return true;
+    }
+    if (shareCardEntryId !== null) {
+      shareCardCloseGuardRef.current();
       return true;
     }
     if (feedbackMode !== null) {
@@ -591,6 +786,10 @@ export default function App() {
     }
     if (activeWishlistDetail !== null) {
       wishlistDetailCloseGuardRef.current();
+      return true;
+    }
+    if (posterCheckOpen) {
+      posterCheckCloseGuardRef.current();
       return true;
     }
     if (settingsOpen) {
@@ -732,6 +931,7 @@ export default function App() {
         showToast('Could not save entry');
         return;
       }
+      void cacheItemPoster(entry, 'entry', { imageVisibility });
       setRecordOpen(false);
       setEditingEntry(null);
       setRecordWishlistPrefill(null);
@@ -753,6 +953,7 @@ export default function App() {
     }
 
     await saveEntry(entry);
+    void cacheItemPoster(entry, 'entry', { imageVisibility });
     setRecordOpen(false);
     setEditingEntry(null);
     setRecordWishlistPrefill(null);
@@ -778,6 +979,8 @@ export default function App() {
 
   const handleRefreshEntryDetails = useCallback(
     async (entry: Entry, manual: boolean): Promise<boolean> => {
+      if (isSampleItem(entry)) return false;
+      if (!manual && entry.linkState === 'unresolved') return false;
       if (
         !entry.externalId.trim() &&
         !entry.imdbId &&
@@ -786,6 +989,8 @@ export default function App() {
       ) {
         return false;
       }
+      const hadExactId =
+        entry.type === 'book' ? Boolean(entry.olWorkKey?.trim()) : Boolean(entry.imdbId?.trim());
       try {
         const details = await fetchEntryDetails(
           entry.type,
@@ -800,20 +1005,31 @@ export default function App() {
             bypassCache: manual,
           }
         );
-        if (!details) return false;
+        if (!details) {
+          // Never clear existing data or mark entries with an imdbId as unresolved
+          return false;
+        }
 
         const patch = buildEntryPatchFromDetails(entry, details);
         if (entry.needsRefresh) patch.needsRefresh = undefined;
+        if (!hadExactId && !isTrustedLink(entry)) {
+          patch.linkState = 'auto';
+        }
+        const mergedEntry = { ...entry, ...patch };
         if (Object.keys(patch).length > 0) {
           await updateEntryFields(entry.id, patch);
+          void cacheItemPoster(mergedEntry, 'entry', { force: manual, imageVisibility });
           return true;
+        }
+        if (manual) {
+          void cacheItemPoster(mergedEntry, 'entry', { force: true, imageVisibility });
         }
         return false;
       } catch {
         return false;
       }
     },
-    []
+    [imageVisibility]
   );
 
   const handleFixMissingPosters = async (
@@ -830,8 +1046,17 @@ export default function App() {
 
     for (let i = 0; i < targets.length; i += 1) {
       const target = targets[i];
+      if (isSampleItem(target) || target.linkState === 'unresolved') {
+        onProgress({ done: i + 1, total: targets.length, currentTitle: target.title });
+        continue;
+      }
       try {
         if (target.type === 'book') {
+          if (isTrustedLink(target) && !target.olWorkKey?.trim()) {
+            onProgress({ done: i + 1, total: targets.length, currentTitle: target.title });
+            continue;
+          }
+          const hadExactKey = Boolean(target.olWorkKey?.trim());
           const author = target.authors?.[0] ?? target.creator;
           // Respect 1 request per second rate limit for Open Library lookups
           const elapsed = Date.now() - lastBookRequestAt;
@@ -842,6 +1067,7 @@ export default function App() {
             olWorkKey: target.olWorkKey,
             title: target.title,
             author,
+            year: target.releaseYear,
             bypassCache: false,
           });
           if (lookup && !lookup.fromCache) {
@@ -864,14 +1090,23 @@ export default function App() {
             if (lookup.posterUrl && !target.posterUrl) {
               patch.posterUrl = lookup.posterUrl;
             }
+            if (!hadExactKey && !isTrustedLink(target)) {
+              patch.linkState = 'auto';
+            }
             if (Object.keys(patch).length > 0) {
               await updateEntryFields(target.id, patch);
+              void cacheItemPoster({ ...target, ...patch }, 'entry', { imageVisibility });
               if (patch.coverId || patch.coverEditionKey || patch.posterUrl) {
                 fixedCount += 1;
               }
             }
           }
         } else {
+          if (isTrustedLink(target) && !target.imdbId?.trim()) {
+            onProgress({ done: i + 1, total: targets.length, currentTitle: target.title });
+            continue;
+          }
+          const hadExactId = Boolean(target.imdbId?.trim());
           const details = await fetchEntryDetails(
             target.type,
             target.externalId,
@@ -882,9 +1117,13 @@ export default function App() {
           );
           if (details) {
             const patch = buildEntryPatchFromDetails(target, details);
+            if (!hadExactId && !isTrustedLink(target)) {
+              patch.linkState = 'auto';
+            }
             if (details.posterUrl) fixedCount += 1;
             if (Object.keys(patch).length > 0) {
               await updateEntryFields(target.id, patch);
+              void cacheItemPoster({ ...target, ...patch }, 'entry', { imageVisibility });
             }
           }
         }
@@ -928,6 +1167,7 @@ export default function App() {
 
   const handleSaveWishlistItem = async (item: WishlistItem, isEdit: boolean) => {
     await saveWishlistItem(item);
+    void cacheItemPoster(item, 'wishlist', { imageVisibility });
     setWishlistFormOpen(false);
     setEditingWishlistItem(null);
     setWishlistFocusPicker(false);
@@ -945,7 +1185,11 @@ export default function App() {
 
   const handleRefreshWishlistDetails = useCallback(
     async (item: WishlistItem, manual: boolean): Promise<boolean> => {
+      if (isSampleItem(item)) return false;
+      if (!manual && item.linkState === 'unresolved') return false;
       if (!isWishlistItemLinked(item)) return false;
+      const hadExactId =
+        item.type === 'book' ? Boolean(item.olWorkKey?.trim()) : Boolean(item.imdbId?.trim());
       try {
         const details = await fetchEntryDetails(
           item.type,
@@ -960,18 +1204,78 @@ export default function App() {
             bypassCache: manual,
           }
         );
-        if (!details) return false;
+        if (!details) {
+          // Never clear existing data or mark linked items unresolved on failed lookup
+          return false;
+        }
         const patch = buildWishlistPatchFromDetails(item, details);
+        if (!hadExactId && !isTrustedLink(item)) {
+          patch.linkState = 'auto';
+        }
+        const mergedItem = { ...item, ...patch };
         if (Object.keys(patch).length > 0) {
           await updateWishlistItemFields(item.id, patch);
+          void cacheItemPoster(mergedItem, 'wishlist', { force: manual, imageVisibility });
           return true;
+        }
+        if (manual) {
+          void cacheItemPoster(mergedItem, 'wishlist', { force: true, imageVisibility });
         }
         return false;
       } catch {
         return false;
       }
     },
-    []
+    [imageVisibility]
+  );
+
+  const handleUnlinkEntry = useCallback(
+    async (entry: Entry) => {
+      await updateEntryFields(entry.id, buildUnlinkedEntryPatch());
+      showToast('Unlinked details');
+    },
+    [showToast]
+  );
+
+  const handleUnlinkWishlist = useCallback(
+    async (item: WishlistItem) => {
+      await updateWishlistItemFields(item.id, buildUnlinkedWishlistPatch());
+      showToast('Unlinked details');
+    },
+    [showToast]
+  );
+
+  const handlePickLinkedTitle = useCallback(
+    async (suggestion: Suggestion, details: EntryDetails | null) => {
+      if (!linkTarget) return;
+      if (linkTarget.kind === 'entry') {
+        const patch = buildEntryPatchFromSuggestion(linkTarget.item, suggestion, details);
+        await updateEntryFields(linkTarget.item.id, patch);
+        void cacheItemPoster({ ...linkTarget.item, ...patch }, 'entry', {
+          force: true,
+          imageVisibility,
+        });
+        showToast(`Linked to "${suggestion.title}"`);
+      } else {
+        const patch = buildWishlistPatchFromSuggestion(linkTarget.item, suggestion, details);
+        await updateWishlistItemFields(linkTarget.item.id, patch);
+        void cacheItemPoster({ ...linkTarget.item, ...patch }, 'wishlist', {
+          force: true,
+          imageVisibility,
+        });
+        showToast(`Linked to "${suggestion.title}"`);
+      }
+    },
+    [linkTarget, showToast, imageVisibility]
+  );
+
+  const handleRecheckLinkedDetails = useCallback(
+    async (onProgress: (progress: LinkRecheckProgress) => void): Promise<LinkRecheckResult> => {
+      const result = await recheckLinkedDetails({ onProgress });
+      showToast(result.summary);
+      return result;
+    },
+    [showToast]
   );
 
   const handleExport = async () => {
@@ -979,7 +1283,7 @@ export default function App() {
       const payload = await exportAllData();
       const mode = await exportBackupFile({
         ...payload,
-        settings: { imageVisibility },
+        settings: { imageVisibility, showWishlistCount },
       });
       showToast(mode === 'shared' ? 'Backup ready to share' : 'Backup downloaded');
     } catch {
@@ -992,7 +1296,11 @@ export default function App() {
       const text = await file.text();
       const payload = parseBackupFile(text);
       replaceImageVisibility(payload.settings?.imageVisibility);
+      replaceShowWishlistCount(payload.settings?.showWishlistCount);
       const summary = await importBackupData(payload);
+      // Cached posters are excluded from backup files; re-trigger quiet background cache fill
+      posterCacheAttemptedRef.current.clear();
+      setCacheFillTrigger((n) => n + 1);
       if (
         summary.entriesAdded === 0 &&
         summary.notesImported === 0 &&
@@ -1052,6 +1360,7 @@ export default function App() {
     bgAttemptedRef.current.clear();
     metaBackfillAttemptedRef.current.clear();
     wishlistBackfillAttemptedRef.current.clear();
+    posterCacheAttemptedRef.current.clear();
     showToast('All data deleted');
   };
 
@@ -1138,11 +1447,17 @@ export default function App() {
 
         {/* Bottom navigation bar */}
         {!settingsOpen &&
+          !posterCheckOpen &&
           !recordOpen &&
           !wishlistFormOpen &&
           !activeMediaDetail &&
           !activeWishlistDetail && (
-            <BottomNav activeTab={activeTab} onChange={handleTabChange} />
+            <BottomNav
+              activeTab={activeTab}
+              onChange={handleTabChange}
+              wishlistCount={wishlistCount}
+              showWishlistCount={showWishlistCount}
+            />
           )}
 
         {/* Full-screen Settings page sliding in over Home */}
@@ -1150,10 +1465,12 @@ export default function App() {
           <SettingsPage
             theme={theme}
             onThemeChange={setTheme}
+            showWishlistCount={showWishlistCount}
+            onSetShowWishlistCount={setShowWishlistCount}
             imageVisibility={imageVisibility}
             onSetTypeImageVisible={setTypeImageVisible}
             entryCount={entries.length}
-            wishlistCount={wishlistItems.length}
+            wishlistCount={wishlistCount ?? wishlistItems.length}
             missingPosterEligibleCount={missingPosterEligible.length}
             simulatedDate={simulatedDate}
             todayISO={todayISO}
@@ -1166,11 +1483,26 @@ export default function App() {
             onImportFile={handleImportFile}
             onLoadSampleData={handleLoadSampleData}
             onFixMissingPosters={handleFixMissingPosters}
+            onRecheckLinkedDetails={handleRecheckLinkedDetails}
+            onOpenPosterCheck={() => setPosterCheckOpen(true)}
             onDeleteAll={handleDeleteAll}
             onBack={() => setSettingsOpen(false)}
             onOpenFeedback={(mode) => setFeedbackMode(mode)}
             registerCloseGuard={(guard) => {
               settingsCloseGuardRef.current = guard;
+            }}
+          />
+        )}
+
+        {/* Full-screen Poster check tool (Settings > Developer > Poster check) */}
+        {posterCheckOpen && (
+          <PosterCheckPage
+            imageVisibility={imageVisibility}
+            onClose={() => setPosterCheckOpen(false)}
+            onOpenEntry={(entryId) => setDetailEntryId(entryId)}
+            onOpenWishlist={(itemId) => setWishlistDetailId(itemId)}
+            registerCloseGuard={(guard) => {
+              posterCheckCloseGuardRef.current = guard;
             }}
           />
         )}
@@ -1188,9 +1520,16 @@ export default function App() {
           entry={activeBookDetail}
           isDark={isDark}
           hideImage={activeBookDetail ? !imageVisibility[activeBookDetail.type] : false}
-          zIndexClass={recordOpen || wishlistFormOpen || activeWishlistDetail ? 'z-[60]' : 'z-50'}
+          zIndexClass={
+            recordOpen || wishlistFormOpen || activeWishlistDetail || posterCheckOpen
+              ? 'z-[60]'
+              : 'z-50'
+          }
           onClose={() => setDetailEntryId(null)}
           onEdit={handleOpenEdit}
+          onChangeLinkedTitle={(entry) => setLinkTarget({ kind: 'entry', item: entry })}
+          onUnlink={(entry) => void handleUnlinkEntry(entry)}
+          onShareCard={(entry) => setShareCardEntryId(entry.id)}
           onDelete={(id) => void handleDeleteEntry(id)}
           onRefreshDetails={async (entry, manual) => {
             const ok = await handleRefreshEntryDetails(entry, manual);
@@ -1208,10 +1547,15 @@ export default function App() {
             isDark={isDark}
             hideImage={!imageVisibility[activeMediaDetail.type]}
             zIndexClass={
-              recordOpen || wishlistFormOpen || activeWishlistDetail ? 'z-[60]' : 'z-50'
+              recordOpen || wishlistFormOpen || activeWishlistDetail || posterCheckOpen
+                ? 'z-[60]'
+                : 'z-50'
             }
             onClose={() => setDetailEntryId(null)}
             onEdit={handleOpenEdit}
+            onChangeLinkedTitle={(entry) => setLinkTarget({ kind: 'entry', item: entry })}
+            onUnlink={(entry) => void handleUnlinkEntry(entry)}
+            onShareCard={(entry) => setShareCardEntryId(entry.id)}
             onDelete={(id) => void handleDeleteEntry(id)}
             onRefreshDetails={async (entry, manual) => {
               const ok = await handleRefreshEntryDetails(entry, manual);
@@ -1226,6 +1570,20 @@ export default function App() {
           />
         )}
 
+        {/* Full-screen Share card page */}
+        {activeShareCardEntry && (
+          <ShareCardPage
+            entry={activeShareCardEntry}
+            timesCount={activeShareCardTimesCount}
+            isDark={isDark}
+            onClose={() => setShareCardEntryId(null)}
+            onToast={showToastObj}
+            registerCloseGuard={(guard) => {
+              shareCardCloseGuardRef.current = guard;
+            }}
+          />
+        )}
+
         {/* Read-only Wishlist item detail view */}
         {activeWishlistDetail && (
           <WishlistDetailView
@@ -1234,10 +1592,13 @@ export default function App() {
             isDark={isDark}
             hideImage={!imageVisibility[activeWishlistDetail.type]}
             isOnline={isOnline}
+            zIndexClass={posterCheckOpen ? 'z-[60]' : 'z-40'}
             onClose={() => setWishlistDetailId(null)}
             onRecordIt={(item) => void startRecordFromWishlist(item)}
             onViewRecordedEntry={(entryId) => setDetailEntryId(entryId)}
             onEdit={handleOpenEditWishlist}
+            onChangeLinkedTitle={(item) => setLinkTarget({ kind: 'wishlist', item })}
+            onUnlink={(item) => void handleUnlinkWishlist(item)}
             onDelete={(id) => void handleDeleteWishlistItem(id)}
             onRefreshDetails={async (item, manual) => {
               const ok = await handleRefreshWishlistDetails(item, manual);
@@ -1347,8 +1708,22 @@ export default function App() {
           }}
         />
 
+        {/* Shared manual link / change linked title picker sheet */}
+        {linkTarget && (
+          <LinkTitleSheet
+            key={`${linkTarget.kind}-${linkTarget.item.id}`}
+            open
+            type={linkTarget.item.type}
+            initialTitle={linkTarget.item.title}
+            isDark={isDark}
+            isOnline={isOnline}
+            onClose={() => setLinkTarget(null)}
+            onPick={handlePickLinkedTitle}
+          />
+        )}
+
         {/* Toast confirmation */}
-        <Toast message={toastMessage} />
+        <Toast toast={toastState} onDismiss={dismissToast} />
       </div>
     </div>
   );

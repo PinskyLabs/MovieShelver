@@ -9,6 +9,7 @@ import {
   Plus,
   X,
 } from 'lucide-react';
+import { useOmdbStatus } from '../api/omdbStatus';
 import { fetchEntryDetails } from '../api/suggestions';
 import { CONFIG, getPriorityConfig } from '../config';
 import { getCachedBookDetails, getCachedOmdbDetails } from '../db';
@@ -17,11 +18,13 @@ import type {
   EntryDetails,
   EntrySource,
   EntryType,
+  LinkState,
   Suggestion,
   WishlistItem,
 } from '../types';
 import { formatLongDate, formatShortDate, getEntryYear } from '../utils/date';
 import { normalizePosterUrl } from '../utils/format';
+import { isSampleItem } from '../utils/linkState';
 import {
   extractMatchYear,
   findMatchingWishlistItems,
@@ -107,6 +110,7 @@ function buildInitialDetails(
     olRatingCount: sourceItem.olRatingCount,
     authors: sourceItem.authors,
     olWorkKey: sourceItem.olWorkKey,
+    metaTitle: sourceItem.metaTitle,
   };
 }
 
@@ -126,6 +130,7 @@ export function RecordPage({
   registerCloseGuard,
 }: RecordPageProps) {
   const isEditing = editingEntry !== null;
+  const omdbStatus = useOmdbStatus();
   const isPrefillLinked = Boolean(wishlistPrefill && isWishlistItemLinked(wishlistPrefill));
   const initialLinkedSource = editingEntry ?? (isPrefillLinked ? wishlistPrefill : null);
 
@@ -143,6 +148,16 @@ export function RecordPage({
   );
   const [source, setSource] = useState<EntrySource>(
     initialLinkedSource?.source ?? 'manual'
+  );
+  const [linkState, setLinkState] = useState<LinkState>(
+    editingEntry?.linkState ??
+      (isPrefillLinked ? wishlistPrefill?.linkState ?? 'picked' : 'none')
+  );
+  const [metaTitle, setMetaTitle] = useState<string | undefined>(
+    initialLinkedSource?.metaTitle
+  );
+  const [isSample, setIsSample] = useState<boolean>(
+    Boolean(editingEntry && isSampleItem(editingEntry))
   );
   const [releaseYear, setReleaseYear] = useState<string | undefined>(
     initialLinkedSource?.releaseYear
@@ -385,8 +400,12 @@ export function RecordPage({
       olRatingCount: details.olRatingCount ?? prev?.olRatingCount,
       authors: details.authors ?? prev?.authors,
       olWorkKey: details.olWorkKey ?? prev?.olWorkKey,
+      metaTitle: details.metaTitle ?? details.title ?? prev?.metaTitle,
     }));
 
+    if (details.metaTitle ?? details.title) {
+      setMetaTitle(details.metaTitle ?? details.title);
+    }
     if (details.imdbId) setExternalId(details.imdbId);
     if (details.posterUrl) setPosterUrl((prev) => details.posterUrl ?? prev);
     if (details.releaseYear) setReleaseYear(details.releaseYear);
@@ -456,6 +475,8 @@ export function RecordPage({
     setPosterUrl(undefined);
     setExternalId('');
     setSource('manual');
+    setLinkState('none');
+    setMetaTitle(undefined);
     setReleaseYear(undefined);
     setCreator(undefined);
     setFetchedDetails(null);
@@ -473,6 +494,8 @@ export function RecordPage({
     setValidationErrors((prev) => ({ ...prev, title: undefined }));
     if (source !== 'manual') {
       setSource('manual');
+      setLinkState('none');
+      setMetaTitle(undefined);
       setExternalId('');
       setPosterUrl(undefined);
       setReleaseYear(undefined);
@@ -493,6 +516,9 @@ export function RecordPage({
     setPosterUrl(normalizePosterUrl(item.posterUrl));
     setExternalId(resolvedExternalId);
     setSource(item.source);
+    setLinkState('picked');
+    setMetaTitle(item.title);
+    setIsSample(false);
     setReleaseYear(item.releaseYear);
     setCreator(item.creator);
     setValidationErrors((prev) => ({ ...prev, title: undefined, seasons: undefined }));
@@ -511,6 +537,7 @@ export function RecordPage({
       coverId: item.coverId,
       coverEditionKey: item.coverEditionKey,
       isbn: item.isbn,
+      metaTitle: item.title,
     });
 
     if (item.languages?.length) {
@@ -551,6 +578,8 @@ export function RecordPage({
     setPosterUrl(undefined);
     setExternalId('');
     setSource('manual');
+    setLinkState('none');
+    setMetaTitle(undefined);
     setReleaseYear(undefined);
     setCreator(undefined);
     setFetchedDetails(null);
@@ -674,6 +703,7 @@ export function RecordPage({
               olRatingCount: latest.olRatingCount ?? merged.olRatingCount,
               authors: latest.authors ?? merged.authors,
               olWorkKey: latest.olWorkKey ?? merged.olWorkKey,
+              metaTitle: latest.metaTitle ?? latest.title ?? merged.metaTitle,
             };
           }
         } catch {
@@ -711,6 +741,16 @@ export function RecordPage({
         posterUrl: normalizePosterUrl(merged.posterUrl ?? posterUrl),
         externalId: finalExternalId,
         source: finalSource,
+        linkState:
+          finalSource === 'manual'
+            ? linkState === 'unresolved'
+              ? 'unresolved'
+              : 'none'
+            : linkState === 'none'
+              ? 'picked'
+              : linkState,
+        metaTitle: finalSource === 'manual' ? undefined : merged.metaTitle ?? metaTitle,
+        isSample: isSample ? true : undefined,
         releaseYear: merged.releaseYear ?? releaseYear,
         creator: merged.creator ?? creator,
         rating,
@@ -932,6 +972,21 @@ export function RecordPage({
 
             {/* 3. Name with shared TitlePicker + live wishlist match banner */}
             <div className="flex flex-col gap-2.5">
+              {type !== 'book' && omdbStatus.kind !== 'ok' && omdbStatus.message && (
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className="flex items-start gap-2.5 rounded-2xl border border-[#E2C2BE] bg-[#F6ECE9] px-3.5 py-2.5 text-[13px] font-medium leading-[1.4] text-[#8E3830] dark:border-[#5C3A36] dark:bg-[#332321] dark:text-[#EDABA5]"
+                >
+                  <AlertCircle
+                    className="mt-0.5 h-4 w-4 shrink-0"
+                    strokeWidth={2}
+                    aria-hidden="true"
+                  />
+                  <p className="min-w-0 flex-1">{omdbStatus.message}</p>
+                </div>
+              )}
+
               <TitlePicker
                 inputId="entry-title-input"
                 label="Name"
@@ -951,6 +1006,7 @@ export function RecordPage({
                 error={validationErrors.title}
                 isDark={isDark}
                 isOnline={isOnline}
+                hideOmdbStatusBanner
                 skipNextSearchRef={skipNextSearchRef}
                 immediateSearchRef={immediateSearchRef}
                 onTitleChange={handleTitleChange}

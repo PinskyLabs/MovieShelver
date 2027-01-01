@@ -27,6 +27,10 @@ export const CONFIG = {
   // Background refresh concurrency limit
   BACKGROUND_REFRESH_CONCURRENCY: 2,
 
+  // Share card artwork CORS fallback (web only; Android uses CapacitorHttp)
+  USE_IMAGE_PROXY_FALLBACK: true,
+  IMAGE_PROXY_BASE_URL: 'https://images.weserv.nl/?url=',
+
   // Visual theme tokens (kept in sync with src/index.css)
   ACCENT_COLOR: '#3A6660',
   ACCENT_COLOR_DARK: '#6FA8A0',
@@ -45,10 +49,12 @@ export const CONFIG = {
   THEME_STORAGE_KEY: 'movieshelver:theme',
   SIMULATED_DATE_STORAGE_KEY: 'movieshelver:simulatedDate',
   IMAGE_VISIBILITY_STORAGE_KEY: 'movieshelver:imageVisibility',
+  SHOW_WISHLIST_COUNT_STORAGE_KEY: 'movieshelver:showWishlistCount',
   FEEDBACK_CONTACT_STORAGE_KEY: 'movieshelver:feedbackContact',
   FEEDBACK_DRAFT_BUG_STORAGE_KEY: 'movieshelver:feedbackDraft:bug',
   FEEDBACK_DRAFT_IDEA_STORAGE_KEY: 'movieshelver:feedbackDraft:idea',
   FEEDBACK_LAST_SENT_STORAGE_KEY: 'movieshelver:feedbackLastSent',
+  LINK_REPAIR_VERSION_KEY: 'movieshelver:linkRepairDone:v1',
 } as const;
 
 export interface WishlistPriorityConfig {

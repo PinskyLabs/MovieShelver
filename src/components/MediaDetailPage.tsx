@@ -4,12 +4,15 @@ import { StatusBar, Style } from '@capacitor/status-bar';
 import {
   ArrowLeft,
   ExternalLink,
+  Link2,
   MoreVertical,
   Pencil,
   RefreshCw,
   RotateCcw,
+  Share2,
   Star,
   Trash2,
+  Unlink,
 } from 'lucide-react';
 import { CONFIG } from '../config';
 import type { Entry } from '../types';
@@ -23,6 +26,8 @@ import {
   getHighResOmdbPosterUrl,
   normalizePosterUrl,
 } from '../utils/format';
+import { hasAnyLinkedData, shouldHideItemArtwork } from '../utils/linkState';
+import { getEntryPosterCacheKey, useCachedPosterUrl } from '../utils/posterCache';
 import { getTypeLabel } from '../utils/summary';
 import { ConfirmDialog } from './ConfirmDialog';
 import {
@@ -42,6 +47,9 @@ interface MediaDetailPageProps {
   isDark: boolean;
   onClose: () => void;
   onEdit: (entry: Entry) => void;
+  onShareCard?: (entry: Entry) => void;
+  onChangeLinkedTitle?: (entry: Entry) => void;
+  onUnlink?: (entry: Entry) => void;
   onDelete: (id: string) => void;
   onRefreshDetails: (entry: Entry, manual: boolean) => Promise<boolean>;
   registerCloseGuard?: (guard: () => void) => void;
@@ -56,6 +64,9 @@ export function MediaDetailPage({
   isDark,
   onClose,
   onEdit,
+  onShareCard,
+  onChangeLinkedTitle,
+  onUnlink,
   onDelete,
   onRefreshDetails,
   registerCloseGuard,
@@ -65,6 +76,7 @@ export function MediaDetailPage({
   const [closing, setClosing] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [unlinkConfirmOpen, setUnlinkConfirmOpen] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [fetchFailed, setFetchFailed] = useState(false);
 
@@ -122,6 +134,7 @@ export function MediaDetailPage({
   useEffect(() => {
     setMenuOpen(false);
     setConfirmOpen(false);
+    setUnlinkConfirmOpen(false);
     setFetchFailed(false);
   }, [entry.id]);
 
@@ -398,19 +411,26 @@ export function MediaDetailPage({
   };
 
   // Poster display state
-  const activePosterUrl = hideImage ? undefined : candidateUrls[candidateIndex];
-  const hasPosterCandidate = !hideImage && Boolean(activePosterUrl);
+  const effectiveHideImage = shouldHideItemArtwork(entry, hideImage);
+  const fallbackPosterUrl = effectiveHideImage ? undefined : candidateUrls[candidateIndex];
+  const activePosterUrl = useCachedPosterUrl(
+    getEntryPosterCacheKey(entry.id),
+    fallbackPosterUrl,
+    effectiveHideImage
+  );
+  const isBlobPoster = Boolean(activePosterUrl?.startsWith('blob:'));
+  const hasPosterCandidate = !effectiveHideImage && Boolean(activePosterUrl);
   const palette = getPlaceholderPalette(entry.title);
   const placeholderBg = isDark ? palette.darkBg : palette.lightBg;
   const placeholderText = isDark ? palette.darkText : palette.lightText;
   const firstLetter = entry.title.trim().charAt(0).toUpperCase() || '?';
 
   const handlePosterError = () => {
+    setPosterLoaded(false);
+    if (isBlobPoster) return;
     if (candidateIndex + 1 < candidateUrls.length) {
-      setPosterLoaded(false);
       setCandidateIndex((prev) => prev + 1);
     } else {
-      setPosterLoaded(false);
       setCandidateIndex(candidateUrls.length);
     }
   };
@@ -600,6 +620,20 @@ export function MediaDetailPage({
                   role="menu"
                   className="absolute top-12 right-0 z-30 min-w-[184px] overflow-hidden rounded-2xl border border-hairline bg-surface py-1 shadow-[0_12px_32px_rgba(31,29,26,0.2)] dark:border-hairline-dark dark:bg-surface-dark dark:shadow-[0_14px_34px_rgba(0,0,0,0.65)]"
                 >
+                  {onShareCard && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        onShareCard(entry);
+                      }}
+                      className="flex min-h-[44px] w-full items-center gap-3 px-4 text-left text-[14px] font-medium text-ink transition-colors hover:bg-surface-muted dark:text-ink-dark dark:hover:bg-surface-muted-dark"
+                    >
+                      <Share2 className="h-4 w-4 shrink-0 text-accent dark:text-accent-dark" aria-hidden="true" />
+                      <span>Share as card</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     role="menuitem"
@@ -612,6 +646,34 @@ export function MediaDetailPage({
                     <Pencil className="h-4 w-4 shrink-0 text-accent dark:text-accent-dark" aria-hidden="true" />
                     <span>Edit</span>
                   </button>
+                  {onChangeLinkedTitle && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        onChangeLinkedTitle(entry);
+                      }}
+                      className="flex min-h-[44px] w-full items-center gap-3 px-4 text-left text-[14px] font-medium text-ink transition-colors hover:bg-surface-muted dark:text-ink-dark dark:hover:bg-surface-muted-dark"
+                    >
+                      <Link2 className="h-4 w-4 shrink-0 text-accent dark:text-accent-dark" aria-hidden="true" />
+                      <span>Change linked title</span>
+                    </button>
+                  )}
+                  {onUnlink && hasAnyLinkedData(entry) && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        setUnlinkConfirmOpen(true);
+                      }}
+                      className="flex min-h-[44px] w-full items-center gap-3 px-4 text-left text-[14px] font-medium text-ink transition-colors hover:bg-surface-muted dark:text-ink-dark dark:hover:bg-surface-muted-dark"
+                    >
+                      <Unlink className="h-4 w-4 shrink-0 text-accent dark:text-accent-dark" aria-hidden="true" />
+                      <span>Unlink</span>
+                    </button>
+                  )}
                   {canFetchDetails(entry) && (
                     <button
                       type="button"
@@ -767,6 +829,23 @@ export function MediaDetailPage({
                 </div>
               </div>
 
+              {/* Calm notice when automatic matching could not verify the title */}
+              {entry.linkState === 'unresolved' && onChangeLinkedTitle && (
+                <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-hairline bg-surface-muted/55 px-3.5 py-2.5 text-[13px] dark:border-hairline-dark dark:bg-surface-muted-dark/50">
+                  <span className="text-ink-muted dark:text-ink-muted-dark">
+                    Details not verified
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => onChangeLinkedTitle(entry)}
+                    className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-xl bg-accent/12 px-3 text-[12.5px] font-semibold text-accent transition-colors hover:bg-accent/20 dark:bg-accent-dark/15 dark:text-accent-dark"
+                  >
+                    <Link2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Link to the right title</span>
+                  </button>
+                </div>
+              )}
+
               {/* Skeleton loader directly under title area while loading details */}
               {refreshing && <DetailSkeleton />}
 
@@ -893,6 +972,20 @@ export function MediaDetailPage({
         onConfirm={() => {
           setConfirmOpen(false);
           onDelete(entry.id);
+        }}
+      />
+
+      <ConfirmDialog
+        open={unlinkConfirmOpen}
+        title="Unlink title details?"
+        description={`Remove fetched details and poster art from "${entry.title}"? Your rating, date, remarks, and other notes will be kept.`}
+        confirmLabel="Unlink"
+        cancelLabel="Cancel"
+        destructive
+        onCancel={() => setUnlinkConfirmOpen(false)}
+        onConfirm={() => {
+          setUnlinkConfirmOpen(false);
+          onUnlink?.(entry);
         }}
       />
     </>

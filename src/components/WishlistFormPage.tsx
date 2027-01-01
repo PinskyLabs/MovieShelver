@@ -12,11 +12,13 @@ import type {
   EntryDetails,
   EntrySource,
   EntryType,
+  LinkState,
   Suggestion,
   WishlistItem,
 } from '../types';
 import { formatLongDate } from '../utils/date';
 import { normalizePosterUrl } from '../utils/format';
+import { isSampleItem } from '../utils/linkState';
 import { extractMatchYear, isWishlistItemLinked } from '../utils/match';
 import { generateId } from '../utils/uuid';
 import { Chips, type ChipOption } from './Chips';
@@ -61,6 +63,7 @@ function extractDetailsFromItem(item: WishlistItem | null): EntryDetails | null 
     olRatingCount: item.olRatingCount,
     authors: item.authors,
     olWorkKey: item.olWorkKey,
+    metaTitle: item.metaTitle,
   };
 }
 
@@ -94,6 +97,7 @@ function mergeDetails(prev: EntryDetails | null, next: EntryDetails): EntryDetai
     olRatingCount: next.olRatingCount ?? prev?.olRatingCount,
     authors: next.authors ?? prev?.authors,
     olWorkKey: next.olWorkKey ?? prev?.olWorkKey,
+    metaTitle: next.metaTitle ?? next.title ?? prev?.metaTitle,
   };
 }
 
@@ -137,6 +141,11 @@ export function WishlistFormPage({
   const [posterUrl, setPosterUrl] = useState<string | undefined>(editingItem?.posterUrl);
   const [externalId, setExternalId] = useState<string>(editingItem?.externalId ?? '');
   const [source, setSource] = useState<EntrySource>(editingItem?.source ?? 'manual');
+  const [linkState, setLinkState] = useState<LinkState>(editingItem?.linkState ?? 'none');
+  const [metaTitle, setMetaTitle] = useState<string | undefined>(editingItem?.metaTitle);
+  const [isSample, setIsSample] = useState<boolean>(
+    Boolean(editingItem && isSampleItem(editingItem))
+  );
   const [releaseYear, setReleaseYear] = useState<string | undefined>(editingItem?.releaseYear);
   const [creator, setCreator] = useState<string | undefined>(editingItem?.creator);
   const [fetchedDetails, setFetchedDetails] = useState<EntryDetails | null>(() =>
@@ -244,6 +253,8 @@ export function WishlistFormPage({
     setPosterUrl(undefined);
     setExternalId('');
     setSource('manual');
+    setLinkState('none');
+    setMetaTitle(undefined);
     setReleaseYear(undefined);
     setCreator(undefined);
     setFetchedDetails(null);
@@ -265,6 +276,9 @@ export function WishlistFormPage({
 
   const applyDetails = (details: EntryDetails) => {
     setFetchedDetails((prev) => mergeDetails(prev, details));
+    if (details.metaTitle ?? details.title) {
+      setMetaTitle(details.metaTitle ?? details.title);
+    }
     if (details.imdbId) setExternalId(details.imdbId);
     if (details.posterUrl) setPosterUrl((prev) => details.posterUrl ?? prev);
     if (details.releaseYear) setReleaseYear(details.releaseYear);
@@ -282,6 +296,9 @@ export function WishlistFormPage({
     setPosterUrl(normalizedPoster);
     setExternalId(resolvedExternalId);
     setSource(item.source);
+    setLinkState('picked');
+    setMetaTitle(item.title);
+    setIsSample(false);
     setReleaseYear(item.releaseYear);
     setCreator(item.creator);
     if (titleError) setTitleError(null);
@@ -300,6 +317,7 @@ export function WishlistFormPage({
       coverId: item.coverId,
       coverEditionKey: item.coverEditionKey,
       isbn: item.isbn,
+      metaTitle: item.title,
     });
 
     // Fetch details once right when picking a suggestion (reuses IndexedDB cache)
@@ -354,6 +372,16 @@ export function WishlistFormPage({
       updatedAt: now,
       source: finalSource,
       externalId: finalExternalId,
+      linkState:
+        finalSource === 'manual'
+          ? linkState === 'unresolved'
+            ? 'unresolved'
+            : 'none'
+          : linkState === 'none'
+            ? 'picked'
+            : linkState,
+      metaTitle: finalSource === 'manual' ? undefined : mergedDetails?.metaTitle ?? metaTitle,
+      isSample: isSample ? true : undefined,
       posterUrl:
         finalSource !== 'manual'
           ? normalizePosterUrl(mergedDetails?.posterUrl ?? posterUrl)

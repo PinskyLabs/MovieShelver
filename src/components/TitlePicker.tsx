@@ -42,6 +42,8 @@ interface TitlePickerProps {
   skipNextSearchRef?: React.MutableRefObject<boolean>;
   /** Optional subtle note shown inside the matched preview chip (e.g. loading details) */
   loadingMatchDetails?: boolean;
+  /** Suppress the inline OMDb key/limit banner when the parent page already shows one */
+  hideOmdbStatusBanner?: boolean;
   onTitleChange: (value: string) => void;
   onSelectSuggestion: (item: Suggestion) => void;
   onClearMatch: () => void;
@@ -68,6 +70,7 @@ export function TitlePicker({
   immediateSearchRef: externalImmediateRef,
   skipNextSearchRef: externalSkipRef,
   loadingMatchDetails = false,
+  hideOmdbStatusBanner = false,
   onTitleChange,
   onSelectSuggestion,
   onClearMatch,
@@ -233,7 +236,7 @@ export function TitlePicker({
         }`}
       />
 
-      {omdbKeyMissingForType && (
+      {!hideOmdbStatusBanner && omdbKeyMissingForType && (
         <p className="rounded-xl bg-[#F6ECE9] px-3 py-2 text-[12px] font-medium leading-[1.45] text-[#8E3830] dark:bg-[#332321] dark:text-[#EDABA5]">
           {OMDB_MISSING_KEY_MESSAGE}
         </p>

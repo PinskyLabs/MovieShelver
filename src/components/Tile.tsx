@@ -7,6 +7,8 @@ import {
   getPlaceholderPalette,
 } from '../utils/color';
 import { formatRuntime, normalizePosterUrl } from '../utils/format';
+import { shouldHideItemArtwork } from '../utils/linkState';
+import { getEntryPosterCacheKey } from '../utils/posterCache';
 import { getRewatchableLabel } from '../utils/summary';
 import { BookCover } from './BookCover';
 import { PosterImage } from './PosterImage';
@@ -70,8 +72,9 @@ export function Tile({
 }: TileProps) {
   const redoLabel = getRewatchableLabel(entry.type, false);
   const metaBadge = getTileMetaBadge(entry);
+  const effectiveHideImage = shouldHideItemArtwork(entry, hideImage);
   const displayYear = showYear ? getTileYear(entry.releaseYear) : null;
-  const normalizedUrl = !hideImage && entry.type !== 'book' ? normalizePosterUrl(entry.posterUrl) : undefined;
+  const normalizedUrl = !effectiveHideImage && entry.type !== 'book' ? normalizePosterUrl(entry.posterUrl) : undefined;
   const [posterColor, setPosterColor] = useState<string | null>(null);
 
   useEffect(() => {
@@ -111,23 +114,25 @@ export function Tile({
             coverEditionKey={entry.coverEditionKey}
             isbn={entry.isbn}
             posterUrl={entry.posterUrl}
+            cacheKey={getEntryPosterCacheKey(entry.id)}
             creator={entry.creator}
             releaseYear={entry.releaseYear}
             isDark={isDark}
             size="md"
-            hideImage={hideImage}
+            hideImage={effectiveHideImage}
           />
         ) : (
           <PosterImage
             title={entry.title}
             posterUrl={entry.posterUrl}
+            cacheKey={getEntryPosterCacheKey(entry.id)}
             creator={entry.creator}
             releaseYear={entry.releaseYear}
             type={entry.type}
             isDark={isDark}
             size="md"
             loading="lazy"
-            hideImage={hideImage}
+            hideImage={effectiveHideImage}
           />
         )}
 

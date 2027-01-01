@@ -12,6 +12,7 @@ import {
   setCachedBookDetails,
 } from '../db';
 import { probeBookCover } from '../utils/bookCover';
+import { fetchArtworkUrlAsDataUrl } from '../utils/shareCard';
 import {
   getOmdbDetailsByImdbId,
   lookupOmdbByTitle,
@@ -30,11 +31,14 @@ import {
   type NormalizedMediaItem,
 } from './providers/types';
 
-export const OMDB_MISSING_KEY_MESSAGE =
-  'OMDb key missing, movie and TV suggestions are unavailable';
+import {
+  OMDB_KEY_BANNER_MESSAGE,
+  OMDB_LIMIT_BANNER_MESSAGE,
+} from './omdbStatus';
 
-export const OMDB_LIMIT_REACHED_MESSAGE =
-  'Daily OMDb limit reached, try again tomorrow. You can still save with a custom name.';
+export const OMDB_MISSING_KEY_MESSAGE = OMDB_KEY_BANNER_MESSAGE;
+
+export const OMDB_LIMIT_REACHED_MESSAGE = OMDB_LIMIT_BANNER_MESSAGE;
 
 export interface SuggestionResult {
   suggestions: Suggestion[];
@@ -79,6 +83,7 @@ function toSuggestion(item: NormalizedMediaItem): Suggestion {
 function toEntryDetails(item: NormalizedMediaItem): EntryDetails {
   return {
     title: item.title,
+    metaTitle: item.title,
     posterUrl: item.posterUrl,
     releaseYear: item.releaseYear,
     creator: item.creator,
@@ -243,7 +248,8 @@ export async function fetchEntryDetails(
       targetId,
       fallbackTitle,
       signal,
-      options.author
+      options.author,
+      releaseYear
     );
     if (!item) return null;
     const details = toEntryDetails(item);
@@ -506,7 +512,33 @@ export async function runConnectionTests(): Promise<ConnectionCheckItem[]> {
     });
   }
 
-  // 4. Feedback key presence check (yes/no only; never reveal value)
+  // 4. Share card artwork fetch test (reports direct, proxy, or failed)
+  const shareProbeUrl = omdbPosterUrl || firstDuneBook?.posterUrl || '';
+  if (shareProbeUrl) {
+    const shareArtResult = await fetchArtworkUrlAsDataUrl(shareProbeUrl, {
+      bypassCache: true,
+    });
+    results.push({
+      id: 'share-card-artwork',
+      label: 'Share card artwork',
+      status: shareArtResult.dataUrl ? 'pass' : 'fail',
+      detail:
+        shareArtResult.method === 'direct'
+          ? `OK via direct fetch (${shareProbeUrl}).`
+          : shareArtResult.method === 'proxy'
+            ? `OK via proxy fallback (images.weserv.nl) for ${shareProbeUrl}.`
+            : `Failed to fetch artwork as a data URL (${shareProbeUrl}).`,
+    });
+  } else {
+    results.push({
+      id: 'share-card-artwork',
+      label: 'Share card artwork',
+      status: 'fail',
+      detail: 'Skipped (no poster URL returned by OMDb or Open Library checks).',
+    });
+  }
+
+  // 5. Feedback key presence check (yes/no only; never reveal value)
   results.push({
     id: 'feedback-key',
     label: 'Feedback form key (Web3Forms)',
