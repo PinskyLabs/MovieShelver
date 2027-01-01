@@ -296,7 +296,7 @@ export function WishlistTile({
                   releaseYear={item.releaseYear}
                   isDark={isDark}
                   size="xs"
-                  hideImage={hideImage}
+                  hideImage={effectiveHideImage}
                 />
               ) : (
                 <PosterImage
@@ -308,7 +308,7 @@ export function WishlistTile({
                   isDark={isDark}
                   size="xs"
                   loading="lazy"
-                  hideImage={hideImage}
+                  hideImage={effectiveHideImage}
                 />
               )}
             </div>

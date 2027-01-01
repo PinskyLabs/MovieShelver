@@ -118,7 +118,14 @@ export function WishlistDetailView({
   registerCloseGuard,
 }: WishlistDetailViewProps) {
   const linked = isWishlistItemLinked(item);
-  const canAutoFetch = linked && !isSampleItem(item) && !isUnresolvedItem(item);
+  const hasVerifiedId =
+    item.type === 'book' ? Boolean(item.olWorkKey?.trim()) : Boolean(item.imdbId?.trim());
+  const canAutoFetch =
+    linked &&
+    hasVerifiedId &&
+    item.linkState !== 'none' &&
+    !isSampleItem(item) &&
+    !isUnresolvedItem(item);
   const effectiveHideImage = hideImage || shouldHideItemArtwork(item);
   const priority = getPriorityConfig(item.priority);
   const priorityColor = isDark ? priority.darkColor : priority.color;
@@ -134,6 +141,7 @@ export function WishlistDetailView({
   const pageRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const heroMediaRef = useRef<HTMLDivElement>(null);
+  const posterImgRef = useRef<HTMLImageElement>(null);
   const lazyAttemptedRef = useRef<Set<string>>(new Set());
   const closeTimerRef = useRef<number | null>(null);
   const closingRef = useRef(false);
@@ -161,6 +169,23 @@ export function WishlistDetailView({
     setCandidateIndex(0);
     setPosterLoaded(false);
   }, [item.id, item.posterUrl]);
+
+  const activePosterUrlForEffect = effectiveHideImage ? undefined : candidateUrls[candidateIndex];
+  useEffect(() => {
+    const img = posterImgRef.current;
+    if (!activePosterUrlForEffect || !img || !img.complete) return;
+    if (img.naturalWidth > 1 && img.naturalHeight > 1) {
+      setPosterLoaded(true);
+    } else if (img.naturalWidth === 0 || img.naturalWidth <= 1 || img.naturalHeight <= 1) {
+      if (candidateIndex + 1 < candidateUrls.length) {
+        setPosterLoaded(false);
+        setCandidateIndex((prev) => prev + 1);
+      } else {
+        setPosterLoaded(false);
+        setCandidateIndex(candidateUrls.length);
+      }
+    }
+  }, [activePosterUrlForEffect, candidateIndex, candidateUrls.length]);
 
   useEffect(() => {
     setMenuOpen(false);
@@ -665,6 +690,7 @@ export function WishlistDetailView({
                   releaseYear={item.releaseYear}
                   isDark={isDark}
                   size="sm"
+                  loading="eager"
                   hideImage={effectiveHideImage}
                   hidePlaceholderText={!effectiveHideImage}
                 />
@@ -916,6 +942,7 @@ export function WishlistDetailView({
 
                 {hasPosterCandidate && (
                   <img
+                    ref={posterImgRef}
                     key={activePosterUrl}
                     src={activePosterUrl}
                     alt={`${item.title} poster`}

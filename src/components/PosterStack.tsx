@@ -1,4 +1,5 @@
 import type { Entry, EntryType } from '../types';
+import { shouldHideItemArtwork } from '../utils/linkState';
 import { sortForPosterStack } from '../utils/sort';
 import { BookCover } from './BookCover';
 import { PosterImage } from './PosterImage';
@@ -67,7 +68,7 @@ export function PosterStack({
                     posterUrl={third.posterUrl}
                     isDark={isDark}
                     size="xs"
-                    hideImage={hideImage}
+                    hideImage={hideImage || shouldHideItemArtwork(third)}
                     className="!h-full !w-full !aspect-auto"
                   />
                 ) : (
@@ -78,7 +79,7 @@ export function PosterStack({
                     isDark={isDark}
                     size="xs"
                     loading="lazy"
-                    hideImage={hideImage}
+                    hideImage={hideImage || shouldHideItemArtwork(third)}
                     className="!h-full !w-full !aspect-auto"
                   />
                 )}
@@ -101,7 +102,7 @@ export function PosterStack({
                     posterUrl={second.posterUrl}
                     isDark={isDark}
                     size="xs"
-                    hideImage={hideImage}
+                    hideImage={hideImage || shouldHideItemArtwork(second)}
                     className="!h-full !w-full !aspect-auto"
                   />
                 ) : (
@@ -112,7 +113,7 @@ export function PosterStack({
                     isDark={isDark}
                     size="xs"
                     loading="lazy"
-                    hideImage={hideImage}
+                    hideImage={hideImage || shouldHideItemArtwork(second)}
                     className="!h-full !w-full !aspect-auto"
                   />
                 )}
@@ -133,7 +134,7 @@ export function PosterStack({
                     releaseYear={top.releaseYear}
                     isDark={isDark}
                     size="sm"
-                    hideImage={hideImage}
+                    hideImage={hideImage || shouldHideItemArtwork(top)}
                     className="!h-full !w-full !aspect-auto"
                   />
                 ) : (
@@ -146,7 +147,7 @@ export function PosterStack({
                     isDark={isDark}
                     size="sm"
                     loading="lazy"
-                    hideImage={hideImage}
+                    hideImage={hideImage || shouldHideItemArtwork(top)}
                     className="!h-full !w-full !aspect-auto"
                   />
                 )}

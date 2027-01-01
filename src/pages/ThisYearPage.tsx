@@ -127,11 +127,11 @@ export function ThisYearPage({
             <header className="flex items-center justify-between gap-2 pb-3.5">
               <div className="flex min-w-0 items-center gap-2">
                 <BrandIcon className="h-8 w-8 shrink-0" />
-                <h1 className="font-display truncate text-[22px] font-semibold leading-tight tracking-tight text-ink dark:text-ink-dark">
+                <h1 className="font-display truncate text-[24px] font-semibold leading-tight tracking-tight text-ink dark:text-ink-dark">
                   {CONFIG.APP_NAME}
                 </h1>
                 <span
-                  className="shrink-0 pt-0.5 text-[15px] font-medium leading-none tabular-nums text-ink-muted dark:text-ink-muted-dark"
+                  className="shrink-0 pt-0.5 text-[20px] font-medium leading-none tabular-nums text-ink-muted dark:text-ink-muted-dark"
                   title={isSimulatedDate ? 'Simulated year active' : undefined}
                 >
                   {currentYear}

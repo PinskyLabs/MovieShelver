@@ -2,10 +2,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Capacitor } from '@capacitor/core';
 import { SplashScreen } from '@capacitor/splash-screen';
-import { getOmdbDetailsByImdbId } from './api/providers/omdb';
+import { getOmdbDetailsByImdbId, parseOmdbImdbId } from './api/providers/omdb';
 import {
   lookupOpenLibraryBookCover,
   lookupOpenLibraryPageCount,
+  parseOpenLibraryWorkKey,
 } from './api/providers/openlibrary';
 import { fetchEntryDetails } from './api/suggestions';
 import { CONFIG } from './config';
@@ -44,7 +45,7 @@ import type {
 } from './types';
 import { exportBackupFile, parseBackupFile } from './utils/backup';
 import { getEntryYear } from './utils/date';
-import { isLegacyBlockedPosterUrl } from './utils/format';
+import { isLegacyBlockedPosterUrl, normalizePosterUrl } from './utils/format';
 import {
   buildEntryMatchIndex,
   findMatchesInIndex,
@@ -89,9 +90,59 @@ interface YearCategorySelection {
   type: EntryType;
 }
 
+function getVerifiedImdbId(
+  item: Pick<Entry | WishlistItem, 'imdbId' | 'externalId' | 'source'>
+): string | null {
+  return (
+    parseOmdbImdbId(item.imdbId) ??
+    (item.source === 'omdb' ? parseOmdbImdbId(item.externalId) : null)
+  );
+}
+
+function getVerifiedWorkKey(
+  item: Pick<Entry | WishlistItem, 'olWorkKey' | 'externalId' | 'source'>
+): string | null {
+  return (
+    parseOpenLibraryWorkKey(item.olWorkKey) ??
+    (item.source === 'openlibrary' ? parseOpenLibraryWorkKey(item.externalId) : null)
+  );
+}
+
+function hasValidBookCover(
+  item: Pick<Entry | WishlistItem, 'coverId' | 'coverEditionKey' | 'posterUrl'>
+): boolean {
+  const hasValidCoverId =
+    typeof item.coverId === 'number' && Number.isInteger(item.coverId) && item.coverId > 0;
+  const hasValidEditionKey = Boolean(
+    item.coverEditionKey && /^OL\d+M$/i.test(item.coverEditionKey.trim())
+  );
+  return hasValidCoverId || hasValidEditionKey || Boolean(normalizePosterUrl(item.posterUrl));
+}
+
+function isEligibleForArtworkRepair(
+  item: Pick<
+    Entry | WishlistItem,
+    'id' | 'isSample' | 'linkState' | 'type' | 'imdbId' | 'olWorkKey' | 'externalId' | 'source' | 'posterUrl' | 'coverId' | 'coverEditionKey'
+  >
+): boolean {
+  if (isSampleItem(item) || isUnresolvedItem(item) || item.linkState === 'none') {
+    return false;
+  }
+  if (item.type === 'book') {
+    return Boolean(getVerifiedWorkKey(item)) && !hasValidBookCover(item);
+  }
+  return Boolean(getVerifiedImdbId(item)) && !normalizePosterUrl(item.posterUrl);
+}
+
 function buildEntryPatchFromDetails(entry: Entry, details: EntryDetails): Partial<Entry> {
   const patch: Partial<Entry> = {};
-  if (details.posterUrl) patch.posterUrl = details.posterUrl;
+  const trusted = isTrustedLink(entry);
+  const normalizedIncomingPoster = normalizePosterUrl(details.posterUrl);
+  const hasValidExistingPoster = Boolean(normalizePosterUrl(entry.posterUrl));
+
+  if (normalizedIncomingPoster && (!trusted || !hasValidExistingPoster)) {
+    patch.posterUrl = normalizedIncomingPoster;
+  }
   if (details.releaseYear) patch.releaseYear = details.releaseYear;
   if (details.creator && !entry.creator) patch.creator = details.creator;
   if (details.metaTitle ?? details.title) {
@@ -106,23 +157,32 @@ function buildEntryPatchFromDetails(entry: Entry, details: EntryDetails): Partia
     if (details.pageCount) patch.pageCount = details.pageCount;
     if (details.description) patch.description = details.description;
     if (details.publisher) patch.publisher = details.publisher;
-    if (details.isbn) patch.isbn = details.isbn;
-    if (details.coverId) patch.coverId = details.coverId;
-    if (details.coverEditionKey) patch.coverEditionKey = details.coverEditionKey;
+    if (details.isbn && (!trusted || !entry.isbn)) patch.isbn = details.isbn;
+    const hasValidCoverId =
+      typeof entry.coverId === 'number' && Number.isInteger(entry.coverId) && entry.coverId > 0;
+    if (details.coverId && (!trusted || !hasValidCoverId)) {
+      patch.coverId = details.coverId;
+    }
+    const hasValidEditionKey = Boolean(
+      entry.coverEditionKey && /^OL\d+M$/i.test(entry.coverEditionKey.trim())
+    );
+    if (details.coverEditionKey && (!trusted || !hasValidEditionKey)) {
+      patch.coverEditionKey = details.coverEditionKey;
+    }
     if (details.subjects && details.subjects.length > 0) {
       patch.subjects = details.subjects.slice(0, 5);
     }
     if (details.olRating) patch.olRating = details.olRating;
     if (details.olRatingCount) patch.olRatingCount = details.olRatingCount;
     if (details.authors && details.authors.length > 0) patch.authors = details.authors;
-    if (details.olWorkKey) patch.olWorkKey = details.olWorkKey;
+    if (details.olWorkKey && !entry.olWorkKey) patch.olWorkKey = details.olWorkKey;
   } else {
     if (details.runtimeMinutes) patch.runtimeMinutes = details.runtimeMinutes;
     if (entry.type === 'tv') {
       if (details.totalSeasons) patch.totalSeasons = details.totalSeasons;
       if (details.totalEpisodes) patch.totalEpisodes = details.totalEpisodes;
     }
-    if (details.imdbId) {
+    if (details.imdbId && !entry.imdbId) {
       patch.imdbId = details.imdbId;
       patch.externalId = details.imdbId;
       patch.source = 'omdb';
@@ -147,7 +207,13 @@ function buildWishlistPatchFromDetails(
   details: EntryDetails
 ): Partial<WishlistItem> {
   const patch: Partial<WishlistItem> = {};
-  if (details.posterUrl) patch.posterUrl = details.posterUrl;
+  const trusted = isTrustedLink(item);
+  const normalizedIncomingPoster = normalizePosterUrl(details.posterUrl);
+  const hasValidExistingPoster = Boolean(normalizePosterUrl(item.posterUrl));
+
+  if (normalizedIncomingPoster && (!trusted || !hasValidExistingPoster)) {
+    patch.posterUrl = normalizedIncomingPoster;
+  }
   if (details.releaseYear) patch.releaseYear = details.releaseYear;
   if (details.creator && !item.creator) patch.creator = details.creator;
   if (details.metaTitle ?? details.title) {
@@ -159,23 +225,32 @@ function buildWishlistPatchFromDetails(
     if (details.pageCount) patch.pageCount = details.pageCount;
     if (details.description) patch.description = details.description;
     if (details.publisher) patch.publisher = details.publisher;
-    if (details.isbn) patch.isbn = details.isbn;
-    if (details.coverId) patch.coverId = details.coverId;
-    if (details.coverEditionKey) patch.coverEditionKey = details.coverEditionKey;
+    if (details.isbn && (!trusted || !item.isbn)) patch.isbn = details.isbn;
+    const hasValidCoverId =
+      typeof item.coverId === 'number' && Number.isInteger(item.coverId) && item.coverId > 0;
+    if (details.coverId && (!trusted || !hasValidCoverId)) {
+      patch.coverId = details.coverId;
+    }
+    const hasValidEditionKey = Boolean(
+      item.coverEditionKey && /^OL\d+M$/i.test(item.coverEditionKey.trim())
+    );
+    if (details.coverEditionKey && (!trusted || !hasValidEditionKey)) {
+      patch.coverEditionKey = details.coverEditionKey;
+    }
     if (details.subjects && details.subjects.length > 0) {
       patch.subjects = details.subjects.slice(0, 5);
     }
     if (details.olRating) patch.olRating = details.olRating;
     if (details.olRatingCount) patch.olRatingCount = details.olRatingCount;
     if (details.authors && details.authors.length > 0) patch.authors = details.authors;
-    if (details.olWorkKey) patch.olWorkKey = details.olWorkKey;
+    if (details.olWorkKey && !item.olWorkKey) patch.olWorkKey = details.olWorkKey;
   } else {
     if (details.runtimeMinutes) patch.runtimeMinutes = details.runtimeMinutes;
     if (item.type === 'tv') {
       if (details.totalSeasons) patch.totalSeasons = details.totalSeasons;
       if (details.totalEpisodes) patch.totalEpisodes = details.totalEpisodes;
     }
-    if (details.imdbId) {
+    if (details.imdbId && !item.imdbId) {
       patch.imdbId = details.imdbId;
       patch.externalId = details.imdbId;
       patch.source = 'omdb';
@@ -345,8 +420,8 @@ export default function App() {
     };
   }, [entries.length, wishlistItems.length, isOnline]);
 
-  // Quietly resolve migrated entries marked needsRefresh or with legacy blocked poster URLs.
-  // Never touches sample items, unresolved items, or trusted ('picked' / 'manual') links.
+  // Quietly resolve migrated entries marked needsRefresh or with legacy blocked poster URLs
+  // ONLY when they already have a verified imdbId — never search by title or alter linkState.
   useEffect(() => {
     if (!CONFIG.OMDB_API_KEY) return;
     if (typeof navigator !== 'undefined' && !navigator.onLine) return;
@@ -356,7 +431,9 @@ export default function App() {
         entry.type !== 'book' &&
         !isSampleItem(entry) &&
         !isUnresolvedItem(entry) &&
+        entry.linkState !== 'none' &&
         !isTrustedLink(entry) &&
+        Boolean(getVerifiedImdbId(entry)) &&
         !bgAttemptedRef.current.has(entry.id) &&
         (entry.needsRefresh === true || isLegacyBlockedPosterUrl(entry.posterUrl))
     );
@@ -374,28 +451,15 @@ export default function App() {
       while (!cancelled && queue.length > 0) {
         const target = queue.shift();
         if (!target) break;
+        const verifiedImdbId = getVerifiedImdbId(target);
+        if (!verifiedImdbId) continue;
         try {
-          const details = await fetchEntryDetails(
-            target.type,
-            target.externalId,
-            target.title,
-            undefined,
-            target.releaseYear,
-            { imdbId: target.imdbId }
-          );
+          const details = await getOmdbDetailsByImdbId(verifiedImdbId);
           if (cancelled) return;
           if (details) {
             const patch = buildEntryPatchFromDetails(target, details);
             patch.needsRefresh = undefined;
-            if (!isTrustedLink(target)) {
-              patch.linkState = 'auto';
-            }
             await updateEntryFields(target.id, patch);
-          } else if (!target.imdbId?.trim()) {
-            await updateEntryFields(target.id, {
-              needsRefresh: undefined,
-              linkState: 'unresolved',
-            });
           } else {
             await updateEntryFields(target.id, { needsRefresh: undefined });
           }
@@ -514,7 +578,7 @@ export default function App() {
     if (typeof navigator !== 'undefined' && !navigator.onLine) return;
 
     const pending = wishlistItems.filter((item) => {
-      if (isSampleItem(item) || isUnresolvedItem(item)) return false;
+      if (isSampleItem(item) || isUnresolvedItem(item) || item.linkState === 'none') return false;
       if (!isWishlistItemLinked(item)) return false;
       if (wishlistBackfillAttemptedRef.current.has(item.id)) return false;
       if (item.type === 'book') {
@@ -611,21 +675,17 @@ export default function App() {
   );
 
   const missingPosterEligible = useMemo(
-    () =>
-      entries.filter((entry) => {
-        if (isSampleItem(entry) || isUnresolvedItem(entry)) return false;
-        if (entry.type === 'book') {
-          return (!entry.coverId || !entry.coverEditionKey) && entry.title.trim().length > 0;
-        }
-        return (
-          (!entry.posterUrl || isLegacyBlockedPosterUrl(entry.posterUrl) || entry.needsRefresh) &&
-          (entry.externalId.trim().length > 0 ||
-            Boolean(entry.imdbId) ||
-            entry.title.trim().length > 0)
-        );
-      }),
+    () => entries.filter((entry) => isEligibleForArtworkRepair(entry)),
     [entries]
   );
+
+  const missingWishlistPosterEligible = useMemo(
+    () => wishlistItems.filter((item) => isEligibleForArtworkRepair(item)),
+    [wishlistItems]
+  );
+
+  const totalMissingPosterEligibleCount =
+    missingPosterEligible.length + missingWishlistPosterEligible.length;
 
   const timelineDetailEntries = useMemo(() => {
     if (!timelineDetail) return [];
@@ -895,8 +955,10 @@ export default function App() {
   const handleRefreshEntryDetails = useCallback(
     async (entry: Entry, manual: boolean): Promise<boolean> => {
       if (isSampleItem(entry)) return false;
-      if (!manual && isUnresolvedItem(entry)) return false;
-      if (!manual && isTrustedLink(entry) && !entry.imdbId?.trim() && !entry.olWorkKey?.trim()) {
+      if (!manual && (isUnresolvedItem(entry) || entry.linkState === 'none')) return false;
+      const verifiedId =
+        entry.type === 'book' ? getVerifiedWorkKey(entry) : getVerifiedImdbId(entry);
+      if (!manual && !verifiedId) {
         return false;
       }
       if (
@@ -950,95 +1012,105 @@ export default function App() {
   const handleFixMissingPosters = async (
     onProgress: (progress: PosterFixProgress) => void
   ): Promise<void> => {
-    const targets = missingPosterEligible.filter(
-      (target) => !isSampleItem(target) && !isUnresolvedItem(target)
-    );
+    type RepairTarget =
+      | { kind: 'entry'; item: Entry }
+      | { kind: 'wishlist'; item: WishlistItem };
+
+    const targets: RepairTarget[] = [
+      ...missingPosterEligible.map((item): RepairTarget => ({ kind: 'entry', item })),
+      ...missingWishlistPosterEligible.map((item): RepairTarget => ({ kind: 'wishlist', item })),
+    ];
+
     if (targets.length === 0) {
-      showToast('No missing posters to fix');
+      showToast('No linked entries are missing artwork');
       return;
     }
 
     let fixedCount = 0;
-    let lastBookRequestAt = 0;
+    let lastRequestAt = 0;
+
+    const waitRateLimit = async () => {
+      const elapsed = Date.now() - lastRequestAt;
+      if (lastRequestAt > 0 && elapsed < 1000) {
+        await new Promise((resolve) => window.setTimeout(resolve, 1000 - elapsed));
+      }
+      lastRequestAt = Date.now();
+    };
 
     for (let i = 0; i < targets.length; i += 1) {
       const target = targets[i];
+      const item = target.item;
       try {
-        if (target.type === 'book') {
-          const author = target.authors?.[0] ?? target.creator;
-          // Respect 1 request per second rate limit for Open Library lookups
-          const elapsed = Date.now() - lastBookRequestAt;
-          if (lastBookRequestAt > 0 && elapsed < 1000) {
-            await new Promise((resolve) => window.setTimeout(resolve, 1000 - elapsed));
+        if (item.type === 'book') {
+          const olWorkKey = getVerifiedWorkKey(item);
+          if (!olWorkKey) {
+            onProgress({ done: i + 1, total: targets.length, currentTitle: item.title });
+            continue;
           }
+          await waitRateLimit();
+          // Fetch strictly by existing verified olWorkKey — never by title search
           const lookup = await lookupOpenLibraryBookCover({
-            olWorkKey: target.olWorkKey,
-            title: target.title,
-            author,
-            releaseYear: target.releaseYear,
-            bypassCache: false,
+            olWorkKey,
+            title: item.title,
+            bypassCache: true,
           });
-          if (lookup && !lookup.fromCache) {
-            lastBookRequestAt = Date.now();
-          }
           if (lookup) {
-            const patch: Partial<Entry> = {};
-            if (lookup.metaTitle) {
-              patch.metaTitle = lookup.metaTitle;
+            const hasValidCoverId =
+              typeof item.coverId === 'number' && Number.isInteger(item.coverId) && item.coverId > 0;
+            const hasValidEditionKey = Boolean(
+              item.coverEditionKey && /^OL\d+M$/i.test(item.coverEditionKey.trim())
+            );
+            const hasValidPoster = Boolean(normalizePosterUrl(item.posterUrl));
+
+            const artworkPatch: Partial<Entry> & Partial<WishlistItem> = {};
+            if (!hasValidCoverId && lookup.coverId) {
+              artworkPatch.coverId = lookup.coverId;
             }
-            if (!isTrustedLink(target)) {
-              patch.linkState = 'auto';
+            if (!hasValidEditionKey && lookup.coverEditionKey) {
+              artworkPatch.coverEditionKey = lookup.coverEditionKey;
             }
-            if (lookup.coverId && lookup.coverId !== target.coverId) {
-              patch.coverId = lookup.coverId;
+            if (!item.isbn && lookup.isbn) {
+              artworkPatch.isbn = lookup.isbn;
             }
-            if (lookup.coverEditionKey && lookup.coverEditionKey !== target.coverEditionKey) {
-              patch.coverEditionKey = lookup.coverEditionKey;
+            const normalizedPoster = normalizePosterUrl(lookup.posterUrl);
+            if (!hasValidPoster && normalizedPoster) {
+              artworkPatch.posterUrl = normalizedPoster;
             }
-            if (lookup.isbn && !target.isbn) {
-              patch.isbn = lookup.isbn;
-            }
-            if (lookup.olWorkKey && !target.olWorkKey) {
-              patch.olWorkKey = lookup.olWorkKey;
-            }
-            if (lookup.posterUrl && !target.posterUrl) {
-              patch.posterUrl = lookup.posterUrl;
-            }
-            if (Object.keys(patch).length > 0) {
-              await updateEntryFields(target.id, patch);
-              if (patch.coverId || patch.coverEditionKey || patch.posterUrl) {
+
+            if (Object.keys(artworkPatch).length > 0) {
+              if (target.kind === 'entry') {
+                await updateEntryFields(item.id, artworkPatch);
+              } else {
+                await updateWishlistItemFields(item.id, artworkPatch);
+              }
+              if (artworkPatch.coverId || artworkPatch.coverEditionKey || artworkPatch.posterUrl) {
                 fixedCount += 1;
               }
             }
-          } else if (!target.olWorkKey?.trim() && !isTrustedLink(target)) {
-            await updateEntryFields(target.id, { linkState: 'unresolved' });
           }
         } else {
-          const details = await fetchEntryDetails(
-            target.type,
-            target.externalId,
-            target.title,
-            undefined,
-            target.releaseYear,
-            { imdbId: target.imdbId }
-          );
-          if (details) {
-            const patch = buildEntryPatchFromDetails(target, details);
-            if (!isTrustedLink(target)) {
-              patch.linkState = 'auto';
+          const imdbId = getVerifiedImdbId(item);
+          if (!imdbId || !CONFIG.OMDB_API_KEY) {
+            onProgress({ done: i + 1, total: targets.length, currentTitle: item.title });
+            continue;
+          }
+          await waitRateLimit();
+          // Fetch strictly by existing verified imdbId — never by title search
+          const details = await getOmdbDetailsByImdbId(imdbId, undefined, { bypassCache: true });
+          const normalizedPoster = normalizePosterUrl(details?.posterUrl);
+          if (normalizedPoster && !normalizePosterUrl(item.posterUrl)) {
+            if (target.kind === 'entry') {
+              await updateEntryFields(item.id, { posterUrl: normalizedPoster });
+            } else {
+              await updateWishlistItemFields(item.id, { posterUrl: normalizedPoster });
             }
-            if (details.posterUrl) fixedCount += 1;
-            if (Object.keys(patch).length > 0) {
-              await updateEntryFields(target.id, patch);
-            }
-          } else if (!target.imdbId?.trim() && !isTrustedLink(target)) {
-            await updateEntryFields(target.id, { linkState: 'unresolved' });
+            fixedCount += 1;
           }
         }
       } catch {
-        // Keep processing remaining entries
+        // Keep processing remaining items without modifying linkState or user fields
       }
-      onProgress({ done: i + 1, total: targets.length, currentTitle: target.title });
+      onProgress({ done: i + 1, total: targets.length, currentTitle: item.title });
     }
 
     showToast(
@@ -1107,10 +1179,13 @@ export default function App() {
   const handleRefreshWishlistDetails = useCallback(
     async (item: WishlistItem, manual: boolean): Promise<boolean> => {
       if (isSampleItem(item)) return false;
-      if (!manual && isUnresolvedItem(item)) return false;
+      if (!manual && (isUnresolvedItem(item) || item.linkState === 'none')) return false;
       if (!isWishlistItemLinked(item)) return false;
       const hasExactId =
-        item.type === 'book' ? Boolean(item.olWorkKey?.trim()) : Boolean(item.imdbId?.trim());
+        item.type === 'book'
+          ? Boolean(getVerifiedWorkKey(item))
+          : Boolean(getVerifiedImdbId(item));
+      if (!manual && !hasExactId) return false;
       try {
         const details = await fetchEntryDetails(
           item.type,
@@ -1351,7 +1426,7 @@ export default function App() {
             onSetTypeImageVisible={setTypeImageVisible}
             entryCount={entries.length}
             wishlistCount={wishlistCount ?? wishlistItems.length}
-            missingPosterEligibleCount={missingPosterEligible.length}
+            missingPosterEligibleCount={totalMissingPosterEligibleCount}
             simulatedDate={simulatedDate}
             todayISO={todayISO}
             onSetSimulatedDate={(dateISO) => {

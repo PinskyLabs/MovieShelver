@@ -35,6 +35,7 @@ import {
 import { getTypeLabel } from '../utils/summary';
 import { ConfirmDialog } from './ConfirmDialog';
 import {
+  canAutoFetchDetails,
   canFetchDetails,
   ChipList,
   DetailSkeleton,
@@ -107,6 +108,7 @@ export function MediaDetailPage({
   const pageRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const heroMediaRef = useRef<HTMLDivElement>(null);
+  const posterImgRef = useRef<HTMLImageElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const lazyAttemptedRef = useRef<Set<string>>(new Set());
   const closeTimerRef = useRef<number | null>(null);
@@ -256,9 +258,9 @@ export function MediaDetailPage({
     return () => document.removeEventListener('keydown', onKeyDown);
   }, [confirmOpen, menuOpen, requestClose]);
 
-  // Lazily fetch missing rich fields once when opening older entries
+  // Lazily fetch missing rich fields once when opening linked entries
   useEffect(() => {
-    if (!canFetchDetails(entry)) return;
+    if (!canAutoFetchDetails(entry)) return;
     if (lazyAttemptedRef.current.has(entry.id)) return;
     if (!isMissingRichFields(entry)) return;
 
@@ -432,6 +434,18 @@ export function MediaDetailPage({
       setCandidateIndex(candidateUrls.length);
     }
   };
+
+  // Reveal hero poster immediately when served synchronously from browser cache
+  useEffect(() => {
+    const img = posterImgRef.current;
+    if (!hasPosterCandidate || !activePosterUrl || !img || !img.complete) return;
+    if (img.naturalWidth > 1 && img.naturalHeight > 1) {
+      setPosterLoaded(true);
+    } else if (img.naturalWidth === 0 || img.naturalWidth <= 1 || img.naturalHeight <= 1) {
+      handlePosterError();
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hasPosterCandidate, activePosterUrl]);
 
   // Metadata line (movie vs TV)
   const metaLine = useMemo(() => {
@@ -766,6 +780,7 @@ export function MediaDetailPage({
                 {/* Remote poster image cropped to top half */}
                 {hasPosterCandidate && (
                   <img
+                    ref={posterImgRef}
                     key={activePosterUrl}
                     src={activePosterUrl}
                     alt={`${entry.title} poster`}

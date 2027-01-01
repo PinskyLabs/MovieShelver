@@ -280,7 +280,7 @@ export function normalizePosterUrl(url?: string): string | undefined {
   let trimmed = url.trim();
   if (!trimmed || trimmed.toUpperCase() === 'N/A') return undefined;
 
-  // Never serve legacy blocked poster URLs
+  // Never serve relative or legacy blocked poster URLs
   if (trimmed.startsWith('/') || isLegacyBlockedPosterUrl(trimmed)) {
     return undefined;
   }
@@ -289,12 +289,27 @@ export function normalizePosterUrl(url?: string): string | undefined {
     trimmed = `https://${trimmed.slice('http://'.length)}`;
   }
 
-  // Open Library covers should always include default=false so missing covers return 404
-  if (trimmed.includes('covers.openlibrary.org/b/id/') && !trimmed.includes('default=false')) {
-    trimmed += trimmed.includes('?') ? '&default=false' : '?default=false';
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return undefined;
+  }
+  if (parsed.protocol !== 'https:') {
+    return undefined;
   }
 
-  return trimmed;
+  // Open Library covers should always include default=false so missing covers return 404
+  if (
+    parsed.hostname.toLowerCase() === 'covers.openlibrary.org' &&
+    /^\/b\/(id|olid|isbn)\//i.test(parsed.pathname) &&
+    parsed.searchParams.get('default') !== 'false'
+  ) {
+    parsed.searchParams.set('default', 'false');
+    return parsed.toString();
+  }
+
+  return parsed.toString();
 }
 
 /**

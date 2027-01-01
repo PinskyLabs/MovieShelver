@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { EntryType } from '../types';
 import { normalizePosterUrl } from '../utils/format';
 import { PosterPlaceholder } from './PosterPlaceholder';
@@ -31,12 +31,21 @@ export function PosterImage({
   hideImage = false,
 }: PosterImageProps) {
   const normalizedUrl = hideImage ? undefined : normalizePosterUrl(posterUrl);
-  const [failed, setFailed] = useState(false);
-  const [loaded, setLoaded] = useState(false);
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  const [loadedUrl, setLoadedUrl] = useState<string | null>(null);
+  const imgRef = useRef<HTMLImageElement>(null);
+
+  const failed = Boolean(normalizedUrl && failedUrl === normalizedUrl);
+  const loaded = Boolean(normalizedUrl && loadedUrl === normalizedUrl);
 
   useEffect(() => {
-    setFailed(false);
-    setLoaded(false);
+    const img = imgRef.current;
+    if (!normalizedUrl || !img || !img.complete) return;
+    if (img.naturalWidth > 1 && img.naturalHeight > 1) {
+      setLoadedUrl(normalizedUrl);
+    } else if (img.naturalWidth === 0 || img.naturalWidth <= 1 || img.naturalHeight <= 1) {
+      setFailedUrl(normalizedUrl);
+    }
   }, [normalizedUrl]);
 
   const showImage = !hideImage && Boolean(normalizedUrl) && !failed;
@@ -63,8 +72,10 @@ export function PosterImage({
         />
       )}
 
-      {showImage && (
+      {showImage && normalizedUrl && (
         <img
+          ref={imgRef}
+          key={normalizedUrl}
           src={normalizedUrl}
           alt={`${title} poster`}
           loading={loading}
@@ -73,12 +84,12 @@ export function PosterImage({
           onLoad={(event) => {
             const img = event.currentTarget;
             if (img.naturalWidth <= 1 || img.naturalHeight <= 1) {
-              setFailed(true);
+              setFailedUrl(normalizedUrl);
               return;
             }
-            setLoaded(true);
+            setLoadedUrl(normalizedUrl);
           }}
-          onError={() => setFailed(true)}
+          onError={() => setFailedUrl(normalizedUrl)}
           className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-200 ${
             loaded ? 'opacity-100' : 'opacity-0'
           }`}

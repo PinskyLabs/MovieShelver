@@ -1,4 +1,5 @@
 import { CONFIG } from '../config';
+import { normalizePosterUrl } from './format';
 
 export interface BookCoverSource {
   coverId?: number;
@@ -90,6 +91,7 @@ export function hasFailedIsbn(isbn?: string): boolean {
 }
 
 export function rememberFailedIsbn(isbn?: string): void {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) return;
   const clean = sanitizeIsbn(isbn);
   if (!clean) return;
   const set = loadFailedIsbns();
@@ -126,14 +128,20 @@ export function getBookCoverCandidates(
   options: { includeFailedIsbn?: boolean } = {}
 ): BookCoverCandidate[] {
   const candidates: BookCoverCandidate[] = [];
+  const seenUrls = new Set<string>();
+  const pushUnique = (candidate: BookCoverCandidate | null) => {
+    if (!candidate || seenUrls.has(candidate.url)) return;
+    seenUrls.add(candidate.url);
+    candidates.push(candidate);
+  };
 
   const resolvedCoverId =
-    source.coverId && source.coverId > 0
+    source.coverId && Number.isInteger(source.coverId) && source.coverId > 0
       ? source.coverId
       : extractCoverIdFromPosterUrl(source.posterUrl);
   const coverIdUrl = buildCoverIdUrl(resolvedCoverId);
   if (coverIdUrl) {
-    candidates.push({
+    pushUnique({
       step: 'a',
       label: 'cover_i',
       url: coverIdUrl,
@@ -144,7 +152,7 @@ export function getBookCoverCandidates(
     source.coverEditionKey?.trim() || extractCoverEditionKeyFromPosterUrl(source.posterUrl);
   const olidUrl = buildCoverOlidUrl(resolvedOlid);
   if (olidUrl) {
-    candidates.push({
+    pushUnique({
       step: 'b',
       label: 'cover_edition_key',
       url: olidUrl,
@@ -155,12 +163,22 @@ export function getBookCoverCandidates(
   if (cleanIsbn && (options.includeFailedIsbn || !hasFailedIsbn(cleanIsbn))) {
     const isbnUrl = buildCoverIsbnUrl(cleanIsbn);
     if (isbnUrl) {
-      candidates.push({
+      pushUnique({
         step: 'c',
         label: 'isbn',
         url: isbnUrl,
       });
     }
+  }
+
+  // Fallback to a valid stored posterUrl only when no Open Library ID candidates matched
+  const normalizedFallback = normalizePosterUrl(source.posterUrl);
+  if (candidates.length === 0 && normalizedFallback) {
+    pushUnique({
+      step: 'a',
+      label: 'posterUrl',
+      url: normalizedFallback,
+    });
   }
 
   return candidates;

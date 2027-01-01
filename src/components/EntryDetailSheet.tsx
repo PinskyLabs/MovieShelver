@@ -72,6 +72,15 @@ export function canFetchDetails(entry: Entry): boolean {
   );
 }
 
+export function canAutoFetchDetails(entry: Entry): boolean {
+  if (isSampleItem(entry) || isUnresolvedItem(entry) || entry.linkState === 'none') {
+    return false;
+  }
+  return entry.type === 'book'
+    ? Boolean(entry.olWorkKey?.trim())
+    : Boolean(entry.imdbId?.trim());
+}
+
 export function isMissingRichFields(entry: Entry): boolean {
   if (entry.needsRefresh) return true;
   if (entry.type === 'book') {
@@ -222,10 +231,10 @@ export function EntryDetailSheet({
     return () => document.removeEventListener('pointerdown', onPointerDown);
   }, [menuOpen]);
 
-  // Lazily fetch missing rich fields once when opening older entries
+  // Lazily fetch missing rich fields once when opening linked entries
   useEffect(() => {
     if (!entry) return;
-    if (!canFetchDetails(entry)) return;
+    if (!canAutoFetchDetails(entry)) return;
     if (lazyAttemptedRef.current.has(entry.id)) return;
     if (!isMissingRichFields(entry)) return;
 
@@ -639,6 +648,7 @@ export function EntryDetailSheet({
                     releaseYear={entry.releaseYear}
                     isDark={isDark}
                     size="sm"
+                    loading="eager"
                     hideImage={hideImage || shouldHideItemArtwork(entry)}
                     hidePlaceholderText={!(hideImage || shouldHideItemArtwork(entry))}
                   />

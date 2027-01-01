@@ -262,6 +262,7 @@ export async function lookupOpenLibraryBookCover(
   let coverEditionKey: string | undefined;
   let isbn: string | undefined;
   let metaTitle: string | undefined;
+  let hadSuccessfulResponse = false;
 
   try {
     const searchUrl = new URL(CONFIG.OPEN_LIBRARY_SEARCH_URL);
@@ -276,6 +277,7 @@ export async function lookupOpenLibraryBookCover(
     );
 
     if (res.ok) {
+      hadSuccessfulResponse = true;
       const data = (await res.json()) as OpenLibraryResponse;
       const doc = data.docs?.[0];
       if (doc) {
@@ -292,7 +294,7 @@ export async function lookupOpenLibraryBookCover(
   }
 
   // Fallback to work endpoint when search doc did not return cover_i or title
-  if (!coverId || !coverEditionKey || !metaTitle) {
+  if (!coverId || !metaTitle) {
     try {
       const workRes = await fetchWithTimeout(
         `${CONFIG.OPEN_LIBRARY_BASE_URL}/works/${cleanWorkKey}.json`,
@@ -300,6 +302,7 @@ export async function lookupOpenLibraryBookCover(
         CONFIG.REQUEST_TIMEOUT_MS
       );
       if (workRes.ok) {
+        hadSuccessfulResponse = true;
         const work = (await workRes.json()) as OpenLibraryWork;
         if (!metaTitle && work.title?.trim()) metaTitle = work.title.trim();
         if (!coverId && Array.isArray(work.covers)) {
@@ -312,16 +315,52 @@ export async function lookupOpenLibraryBookCover(
     }
   }
 
-  const posterUrl = buildOpenLibraryCoverUrl(coverId);
+  // Fallback to editions endpoint when verified work still lacks coverId or coverEditionKey
+  if (!coverId || !coverEditionKey || !isbn) {
+    try {
+      const editionsRes = await fetchWithTimeout(
+        `${CONFIG.OPEN_LIBRARY_BASE_URL}/works/${cleanWorkKey}/editions.json?limit=20`,
+        { signal, headers: { Accept: 'application/json' } },
+        CONFIG.REQUEST_TIMEOUT_MS
+      );
+      if (editionsRes.ok) {
+        hadSuccessfulResponse = true;
+        const editionsData = (await editionsRes.json()) as OpenLibraryEditionsResponse;
+        for (const edition of editionsData.entries ?? []) {
+          if (!coverId && Array.isArray(edition.covers)) {
+            const validCover = edition.covers.find((id) => typeof id === 'number' && id > 0);
+            if (validCover) coverId = Math.round(validCover);
+          }
+          if (!coverEditionKey) {
+            const edKey = parseEditionKey(edition.key);
+            if (edKey) coverEditionKey = edKey;
+          }
+          if (!isbn) {
+            const isbn13 = pickFirstIsbn(edition.isbn_13);
+            const isbn10 = pickFirstIsbn(edition.isbn_10);
+            if (isbn13 || isbn10) isbn = isbn13 ?? isbn10;
+          }
+          if (coverId && coverEditionKey && isbn) break;
+        }
+      }
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') throw err;
+    }
+  }
 
-  await setCachedBookCoverLookup({
-    cacheKey,
-    coverId,
-    coverEditionKey,
-    isbn,
-    olWorkKey: cleanWorkKey,
-    posterUrl,
-  });
+  const posterUrl = normalizePosterUrl(buildOpenLibraryCoverUrl(coverId));
+
+  // Only cache when we got actual cover metadata or a clean successful response
+  if (coverId || coverEditionKey || isbn || hadSuccessfulResponse) {
+    await setCachedBookCoverLookup({
+      cacheKey,
+      coverId,
+      coverEditionKey,
+      isbn,
+      olWorkKey: cleanWorkKey,
+      posterUrl,
+    });
+  }
 
   if (!coverId && !coverEditionKey && !isbn) {
     return null;

@@ -256,6 +256,7 @@ export function TitlePicker({
                 posterUrl={posterUrl}
                 isDark={isDark}
                 size="xs"
+                loading="eager"
               />
             ) : (
               <PosterImage
@@ -342,6 +343,7 @@ export function TitlePicker({
                       posterUrl={item.posterUrl}
                       isDark={isDark}
                       size="xs"
+                      loading="eager"
                     />
                   ) : (
                     <PosterImage

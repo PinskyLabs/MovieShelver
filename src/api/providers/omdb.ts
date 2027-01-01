@@ -258,7 +258,12 @@ export async function getOmdbDetailsByImdbId(
 
   if (!options.bypassCache) {
     const cached = await getCachedOmdbDetails(imdbId);
-    if (cached) return cached;
+    if (cached) {
+      return {
+        ...cached,
+        posterUrl: normalizePosterUrl(cached.posterUrl),
+      };
+    }
   }
 
   if (!CONFIG.OMDB_API_KEY) return null;
