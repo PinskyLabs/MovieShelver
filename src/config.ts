@@ -39,4 +39,5 @@ export const CONFIG = {
   // Storage keys
   THEME_STORAGE_KEY: 'movieshelver:theme',
   SIMULATED_DATE_STORAGE_KEY: 'movieshelver:simulatedDate',
+  IMAGE_VISIBILITY_STORAGE_KEY: 'movieshelver:imageVisibility',
 } as const;

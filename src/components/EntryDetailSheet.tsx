@@ -45,6 +45,7 @@ interface EntryDetailSheetProps {
   onEdit: (entry: Entry) => void;
   onDelete: (id: string) => void;
   onRefreshDetails: (entry: Entry, manual: boolean) => Promise<boolean>;
+  hideImage?: boolean;
 }
 
 export function canFetchDetails(entry: Entry): boolean {
@@ -174,6 +175,7 @@ export function EntryDetailSheet({
   onEdit,
   onDelete,
   onRefreshDetails,
+  hideImage = false,
 }: EntryDetailSheetProps) {
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -574,7 +576,8 @@ export function EntryDetailSheet({
                     releaseYear={entry.releaseYear}
                     isDark={isDark}
                     size="sm"
-                    hidePlaceholderText
+                    hideImage={hideImage}
+                    hidePlaceholderText={!hideImage}
                   />
                 ) : (
                   <PosterImage
@@ -586,7 +589,8 @@ export function EntryDetailSheet({
                     isDark={isDark}
                     size="sm"
                     loading="eager"
-                    hidePlaceholderText
+                    hideImage={hideImage}
+                    hidePlaceholderText={!hideImage}
                   />
                 )}
               </div>

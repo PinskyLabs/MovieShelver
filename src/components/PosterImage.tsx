@@ -14,6 +14,7 @@ interface PosterImageProps {
   className?: string;
   loading?: 'lazy' | 'eager';
   hidePlaceholderText?: boolean;
+  hideImage?: boolean;
 }
 
 export function PosterImage({
@@ -27,8 +28,9 @@ export function PosterImage({
   className = '',
   loading = 'lazy',
   hidePlaceholderText = false,
+  hideImage = false,
 }: PosterImageProps) {
-  const normalizedUrl = normalizePosterUrl(posterUrl);
+  const normalizedUrl = hideImage ? undefined : normalizePosterUrl(posterUrl);
   const [failed, setFailed] = useState(false);
   const [loaded, setLoaded] = useState(false);
 
@@ -37,7 +39,7 @@ export function PosterImage({
     setLoaded(false);
   }, [normalizedUrl]);
 
-  const showImage = Boolean(normalizedUrl) && !failed;
+  const showImage = !hideImage && Boolean(normalizedUrl) && !failed;
   const showSkeleton = showImage && !loaded;
 
   return (

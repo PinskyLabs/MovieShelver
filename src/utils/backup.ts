@@ -1,7 +1,15 @@
 import { Capacitor } from '@capacitor/core';
 import { Directory, Encoding, Filesystem } from '@capacitor/filesystem';
 import { Share } from '@capacitor/share';
-import type { BackupPayload, Entry, EntrySource, EntryType, YearNote } from '../types';
+import type {
+  BackupPayload,
+  BackupSettings,
+  Entry,
+  EntrySource,
+  EntryType,
+  YearNote,
+} from '../types';
+import { normalizeImageVisibility } from '../hooks/useImageVisibility';
 import { toLocalISODate } from './date';
 import { dedupeLanguages, isLegacyBlockedPosterUrl, normalizePosterUrl } from './format';
 
@@ -222,11 +230,21 @@ export function parseBackupFile(rawText: string): BackupPayload {
         .filter((n) => n.text.length > 0)
     : [];
 
+  const rawSettings = obj.settings;
+  let settings: BackupSettings | undefined;
+  if (rawSettings && typeof rawSettings === 'object') {
+    const settingsObj = rawSettings as Record<string, unknown>;
+    settings = {
+      imageVisibility: normalizeImageVisibility(settingsObj.imageVisibility),
+    };
+  }
+
   return {
     app: 'MovieShelver',
     version: typeof obj.version === 'number' ? obj.version : 1,
     exportedAt: typeof obj.exportedAt === 'string' ? obj.exportedAt : new Date().toISOString(),
     entries,
     yearNotes,
+    settings,
   };
 }

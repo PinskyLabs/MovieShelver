@@ -45,6 +45,7 @@ interface MediaDetailPageProps {
   onDelete: (id: string) => void;
   onRefreshDetails: (entry: Entry, manual: boolean) => Promise<boolean>;
   registerCloseGuard?: (guard: () => void) => void;
+  hideImage?: boolean;
 }
 
 const CLOSE_ANIMATION_MS = 240;
@@ -57,6 +58,7 @@ export function MediaDetailPage({
   onDelete,
   onRefreshDetails,
   registerCloseGuard,
+  hideImage = false,
 }: MediaDetailPageProps) {
   const [closing, setClosing] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -394,8 +396,8 @@ export function MediaDetailPage({
   };
 
   // Poster display state
-  const activePosterUrl = candidateUrls[candidateIndex];
-  const hasPosterCandidate = Boolean(activePosterUrl);
+  const activePosterUrl = hideImage ? undefined : candidateUrls[candidateIndex];
+  const hasPosterCandidate = !hideImage && Boolean(activePosterUrl);
   const palette = getPlaceholderPalette(entry.title);
   const placeholderBg = isDark ? palette.darkBg : palette.lightBg;
   const placeholderText = isDark ? palette.darkText : palette.lightText;

@@ -1,6 +1,6 @@
 import { Plus } from 'lucide-react';
 import { CONFIG } from '../config';
-import type { Entry, EntryType, SortOption } from '../types';
+import type { Entry, EntryType, ImageVisibilitySettings, SortOption } from '../types';
 import { sortEntries } from '../utils/sort';
 import { BrandIcon } from '../components/BrandIcon';
 import { Chips, type ChipOption } from '../components/Chips';
@@ -22,6 +22,7 @@ interface ThisYearPageProps {
   onSortChange: (sort: SortOption) => void;
   entries: Entry[];
   isDark: boolean;
+  imageVisibility: ImageVisibilitySettings;
   onSelectEntry: (entry: Entry) => void;
   onAddNew: () => void;
   isSimulatedDate: boolean;
@@ -35,6 +36,7 @@ export function ThisYearPage({
   onSortChange,
   entries,
   isDark,
+  imageVisibility,
   onSelectEntry,
   onAddNew,
   isSimulatedDate,
@@ -90,7 +92,14 @@ export function ThisYearPage({
       ) : (
         <div className="grid grid-cols-2 gap-x-3.5 gap-y-5">
           {sorted.map((entry) => (
-            <Tile key={entry.id} entry={entry} isDark={isDark} onSelect={onSelectEntry} showYear />
+            <Tile
+              key={entry.id}
+              entry={entry}
+              isDark={isDark}
+              onSelect={onSelectEntry}
+              showYear
+              hideImage={!imageVisibility[entry.type]}
+            />
           ))}
         </div>
       )}

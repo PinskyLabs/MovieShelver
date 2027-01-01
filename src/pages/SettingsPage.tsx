@@ -15,7 +15,12 @@ import {
 } from 'lucide-react';
 import { runConnectionTests } from '../api/suggestions';
 import { CONFIG } from '../config';
-import type { ConnectionCheckItem, ThemeMode } from '../types';
+import type {
+  ConnectionCheckItem,
+  EntryType,
+  ImageVisibilitySettings,
+  ThemeMode,
+} from '../types';
 import { formatDisplayDate } from '../utils/date';
 import { Chips, type ChipOption } from '../components/Chips';
 import { ConfirmDialog } from '../components/ConfirmDialog';
@@ -27,6 +32,28 @@ const THEME_OPTIONS: readonly ChipOption<ThemeMode>[] = [
   { value: 'dark', label: 'Dark' },
 ];
 
+const IMAGE_VISIBILITY_OPTIONS: readonly {
+  type: EntryType;
+  label: string;
+  helper: string;
+}[] = [
+  {
+    type: 'movie',
+    label: 'Movie posters',
+    helper: 'Show posters on shelves, Timeline, and movie details',
+  },
+  {
+    type: 'tv',
+    label: 'TV series posters',
+    helper: 'Show posters on shelves, Timeline, and series details',
+  },
+  {
+    type: 'book',
+    label: 'Book covers',
+    helper: 'Show covers on shelves, Timeline, and book details',
+  },
+];
+
 export interface PosterFixProgress {
   done: number;
   total: number;
@@ -36,6 +63,8 @@ export interface PosterFixProgress {
 interface SettingsPageProps {
   theme: ThemeMode;
   onThemeChange: (theme: ThemeMode) => void;
+  imageVisibility: ImageVisibilitySettings;
+  onSetTypeImageVisible: (type: EntryType, visible: boolean) => void;
   entryCount: number;
   missingPosterEligibleCount: number;
   simulatedDate: string | null;
@@ -51,6 +80,8 @@ interface SettingsPageProps {
 export function SettingsPage({
   theme,
   onThemeChange,
+  imageVisibility,
+  onSetTypeImageVisible,
   entryCount,
   missingPosterEligibleCount,
   simulatedDate,
@@ -157,6 +188,52 @@ export function SettingsPage({
             size="md"
           />
           <PWAInstallRow />
+        </section>
+
+        {/* Cover images */}
+        <section className="flex flex-col gap-2.5">
+          <h2 className="px-1 text-[13px] font-semibold text-ink-muted dark:text-ink-muted-dark">
+            Cover images
+          </h2>
+
+          <div className="flex flex-col divide-y divide-hairline overflow-hidden rounded-[20px] bg-surface shadow-[0_1px_4px_rgba(31,29,26,0.04)] dark:divide-hairline-dark dark:bg-surface-dark">
+            {IMAGE_VISIBILITY_OPTIONS.map((item) => {
+              const checked = imageVisibility[item.type];
+              return (
+                <button
+                  key={item.type}
+                  type="button"
+                  role="switch"
+                  aria-checked={checked}
+                  onClick={() => onSetTypeImageVisible(item.type, !checked)}
+                  className="flex min-h-[56px] w-full items-center gap-3.5 px-4 py-3 text-left transition-colors hover:bg-surface-muted/55 active:bg-surface-muted dark:hover:bg-surface-muted-dark/55"
+                >
+                  <div className="min-w-0 flex-1">
+                    <p className="text-[15px] font-medium text-ink dark:text-ink-dark">
+                      {item.label}
+                    </p>
+                    <p className="text-[12px] text-ink-muted dark:text-ink-muted-dark">
+                      {item.helper}
+                    </p>
+                  </div>
+                  <span
+                    aria-hidden="true"
+                    className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors duration-200 ${
+                      checked
+                        ? 'bg-accent dark:bg-accent-dark'
+                        : 'bg-[#D5CFC4] dark:bg-[#3A352E]'
+                    }`}
+                  >
+                    <span
+                      className={`inline-block h-5 w-5 rounded-full bg-white shadow-sm transition-transform duration-200 ${
+                        checked ? 'translate-x-6' : 'translate-x-1'
+                      }`}
+                    />
+                  </span>
+                </button>
+              );
+            })}
+          </div>
         </section>
 
         {/* Data */}

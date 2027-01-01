@@ -23,6 +23,7 @@ import {
 } from './db';
 import { buildSampleEntries } from './data/sampleData';
 import { useBackButton } from './hooks/useBackButton';
+import { useImageVisibility } from './hooks/useImageVisibility';
 import { useOnlineStatus } from './hooks/useOnlineStatus';
 import { useSimulatedDate } from './hooks/useSimulatedDate';
 import { useTheme } from './hooks/useTheme';
@@ -98,6 +99,7 @@ function buildEntryPatchFromDetails(entry: Entry, details: EntryDetails): Partia
 
 export default function App() {
   const { theme, setTheme, isDark } = useTheme();
+  const { imageVisibility, setTypeImageVisible, replaceImageVisibility } = useImageVisibility();
   const {
     todayISO,
     currentYear,
@@ -548,7 +550,10 @@ export default function App() {
   const handleExport = async () => {
     try {
       const payload = await exportAllData();
-      const mode = await exportBackupFile(payload);
+      const mode = await exportBackupFile({
+        ...payload,
+        settings: { imageVisibility },
+      });
       showToast(mode === 'shared' ? 'Backup ready to share' : 'Backup downloaded');
     } catch {
       showToast('Could not export backup');
@@ -559,6 +564,7 @@ export default function App() {
     try {
       const text = await file.text();
       const payload = parseBackupFile(text);
+      replaceImageVisibility(payload.settings?.imageVisibility);
       const summary = await importBackupData(payload);
       if (summary.entriesAdded === 0 && summary.notesImported === 0) {
         showToast(
@@ -609,6 +615,7 @@ export default function App() {
               onSortChange={setHomeSort}
               entries={currentYearEntries}
               isDark={isDark}
+              imageVisibility={imageVisibility}
               onSelectEntry={(entry) => setDetailEntryId(entry.id)}
               onAddNew={handleOpenAdd}
               isSimulatedDate={isSimulated}
@@ -621,6 +628,7 @@ export default function App() {
               entries={entries}
               yearNotes={yearNotes}
               isDark={isDark}
+              imageVisibility={imageVisibility}
               onSaveYearNote={handleSaveYearNote}
               onOpenYearCategory={(year, type) => setTimelineDetail({ year, type })}
             />
@@ -634,6 +642,7 @@ export default function App() {
               sortOption={yearDetailSort}
               onSortChange={setYearDetailSort}
               isDark={isDark}
+              imageVisibility={imageVisibility}
               onBack={() => setTimelineDetail(null)}
               onSelectEntry={(entry) => setDetailEntryId(entry.id)}
             />
@@ -643,6 +652,8 @@ export default function App() {
             <SettingsPage
               theme={theme}
               onThemeChange={setTheme}
+              imageVisibility={imageVisibility}
+              onSetTypeImageVisible={setTypeImageVisible}
               entryCount={entries.length}
               missingPosterEligibleCount={missingPosterEligible.length}
               simulatedDate={simulatedDate}
@@ -670,6 +681,7 @@ export default function App() {
         <EntryDetailSheet
           entry={activeBookDetail}
           isDark={isDark}
+          hideImage={activeBookDetail ? !imageVisibility[activeBookDetail.type] : false}
           onClose={() => setDetailEntryId(null)}
           onEdit={handleOpenEdit}
           onDelete={(id) => void handleDeleteEntry(id)}
@@ -687,6 +699,7 @@ export default function App() {
           <MediaDetailPage
             entry={activeMediaDetail}
             isDark={isDark}
+            hideImage={!imageVisibility[activeMediaDetail.type]}
             onClose={() => setDetailEntryId(null)}
             onEdit={handleOpenEdit}
             onDelete={(id) => void handleDeleteEntry(id)}

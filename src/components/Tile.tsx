@@ -17,6 +17,7 @@ interface TileProps {
   isDark: boolean;
   onSelect: (entry: Entry) => void;
   showYear?: boolean;
+  hideImage?: boolean;
 }
 
 function getTileYear(raw?: string): string | null {
@@ -58,11 +59,11 @@ function getTileMetaBadge(entry: Entry): string | null {
   return null;
 }
 
-export function Tile({ entry, isDark, onSelect, showYear = false }: TileProps) {
+export function Tile({ entry, isDark, onSelect, showYear = false, hideImage = false }: TileProps) {
   const redoLabel = getRewatchableLabel(entry.type, false);
   const metaBadge = getTileMetaBadge(entry);
   const displayYear = showYear ? getTileYear(entry.releaseYear) : null;
-  const normalizedUrl = entry.type !== 'book' ? normalizePosterUrl(entry.posterUrl) : undefined;
+  const normalizedUrl = !hideImage && entry.type !== 'book' ? normalizePosterUrl(entry.posterUrl) : undefined;
   const [posterColor, setPosterColor] = useState<string | null>(null);
 
   useEffect(() => {
@@ -106,6 +107,7 @@ export function Tile({ entry, isDark, onSelect, showYear = false }: TileProps) {
             releaseYear={entry.releaseYear}
             isDark={isDark}
             size="md"
+            hideImage={hideImage}
           />
         ) : (
           <PosterImage
@@ -117,6 +119,7 @@ export function Tile({ entry, isDark, onSelect, showYear = false }: TileProps) {
             isDark={isDark}
             size="md"
             loading="lazy"
+            hideImage={hideImage}
           />
         )}
 

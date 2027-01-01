@@ -139,12 +139,23 @@ export interface Suggestion {
   isbn?: string;
 }
 
+export interface ImageVisibilitySettings {
+  movie: boolean;
+  tv: boolean;
+  book: boolean;
+}
+
+export interface BackupSettings {
+  imageVisibility?: ImageVisibilitySettings;
+}
+
 export interface BackupPayload {
   app: 'MovieShelver';
   version: number;
   exportedAt: string;
   entries: Entry[];
   yearNotes: YearNote[];
+  settings?: BackupSettings;
 }
 
 export interface ImportSummary {

@@ -9,6 +9,7 @@ interface PosterStackProps {
   label: string;
   isDark: boolean;
   onClick: () => void;
+  hideImage?: boolean;
 }
 
 export function PosterStack({
@@ -17,6 +18,7 @@ export function PosterStack({
   label,
   isDark,
   onClick,
+  hideImage = false,
 }: PosterStackProps) {
   const sorted = sortForPosterStack(entries);
   const top = sorted[0];
@@ -65,6 +67,7 @@ export function PosterStack({
                     posterUrl={third.posterUrl}
                     isDark={isDark}
                     size="xs"
+                    hideImage={hideImage}
                     className="!h-full !w-full !aspect-auto"
                   />
                 ) : (
@@ -75,6 +78,7 @@ export function PosterStack({
                     isDark={isDark}
                     size="xs"
                     loading="lazy"
+                    hideImage={hideImage}
                     className="!h-full !w-full !aspect-auto"
                   />
                 )}
@@ -97,6 +101,7 @@ export function PosterStack({
                     posterUrl={second.posterUrl}
                     isDark={isDark}
                     size="xs"
+                    hideImage={hideImage}
                     className="!h-full !w-full !aspect-auto"
                   />
                 ) : (
@@ -107,6 +112,7 @@ export function PosterStack({
                     isDark={isDark}
                     size="xs"
                     loading="lazy"
+                    hideImage={hideImage}
                     className="!h-full !w-full !aspect-auto"
                   />
                 )}
@@ -127,6 +133,7 @@ export function PosterStack({
                     releaseYear={top.releaseYear}
                     isDark={isDark}
                     size="sm"
+                    hideImage={hideImage}
                     className="!h-full !w-full !aspect-auto"
                   />
                 ) : (
@@ -139,6 +146,7 @@ export function PosterStack({
                     isDark={isDark}
                     size="sm"
                     loading="lazy"
+                    hideImage={hideImage}
                     className="!h-full !w-full !aspect-auto"
                   />
                 )}

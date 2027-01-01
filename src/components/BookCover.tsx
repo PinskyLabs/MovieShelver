@@ -14,6 +14,7 @@ interface BookCoverProps {
   size?: 'xs' | 'sm' | 'md' | 'lg';
   className?: string;
   hidePlaceholderText?: boolean;
+  hideImage?: boolean;
 }
 
 /**
@@ -38,16 +39,19 @@ export function BookCover({
   size = 'md',
   className = '',
   hidePlaceholderText = false,
+  hideImage = false,
 }: BookCoverProps) {
   const candidates = useMemo(
     () =>
-      getBookCoverCandidates({
-        coverId,
-        coverEditionKey,
-        isbn,
-        posterUrl,
-      }),
-    [coverId, coverEditionKey, isbn, posterUrl]
+      hideImage
+        ? []
+        : getBookCoverCandidates({
+            coverId,
+            coverEditionKey,
+            isbn,
+            posterUrl,
+          }),
+    [hideImage, coverId, coverEditionKey, isbn, posterUrl]
   );
 
   const candidatesKey = candidates.map((c) => c.url).join('|');
@@ -60,7 +64,7 @@ export function BookCover({
   }, [candidatesKey]);
 
   const activeCandidate = candidates[candidateIndex];
-  const showImage = Boolean(activeCandidate);
+  const showImage = !hideImage && Boolean(activeCandidate);
   const showSkeleton = showImage && !loaded;
 
   const advanceFallback = () => {

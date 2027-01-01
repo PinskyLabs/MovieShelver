@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { PencilLine } from 'lucide-react';
-import type { Entry, EntryType, YearNote } from '../types';
+import type { Entry, EntryType, ImageVisibilitySettings, YearNote } from '../types';
 import { getEntryYear } from '../utils/date';
 import { buildAutoYearSummary } from '../utils/summary';
 import { EmptyShelfIllustration } from '../components/EmptyShelfIllustration';
@@ -11,6 +11,7 @@ interface TimelinePageProps {
   entries: Entry[];
   yearNotes: YearNote[];
   isDark: boolean;
+  imageVisibility: ImageVisibilitySettings;
   onSaveYearNote: (year: number, text: string) => Promise<void>;
   onOpenYearCategory: (year: number, type: EntryType) => void;
 }
@@ -27,6 +28,7 @@ export function TimelinePage({
   entries,
   yearNotes,
   isDark,
+  imageVisibility,
   onSaveYearNote,
   onOpenYearCategory,
 }: TimelinePageProps) {
@@ -178,6 +180,7 @@ export function TimelinePage({
                     type="movie"
                     label="Movies"
                     isDark={isDark}
+                    hideImage={!imageVisibility.movie}
                     onClick={() => onOpenYearCategory(bucket.year, 'movie')}
                   />
                   <PosterStack
@@ -185,6 +188,7 @@ export function TimelinePage({
                     type="tv"
                     label="TV Series"
                     isDark={isDark}
+                    hideImage={!imageVisibility.tv}
                     onClick={() => onOpenYearCategory(bucket.year, 'tv')}
                   />
                   <PosterStack
@@ -192,6 +196,7 @@ export function TimelinePage({
                     type="book"
                     label="Books"
                     isDark={isDark}
+                    hideImage={!imageVisibility.book}
                     onClick={() => onOpenYearCategory(bucket.year, 'book')}
                   />
                 </div>

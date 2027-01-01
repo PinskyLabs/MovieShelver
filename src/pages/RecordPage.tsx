@@ -486,6 +486,8 @@ export function RecordPage({
     }
     if (!consumedAt) {
       errors.consumedAt = 'Please pick a date.';
+    } else if (consumedAt > todayISO) {
+      errors.consumedAt = 'Please pick today or an earlier date.';
     }
 
     if (Object.keys(errors).length > 0) {
@@ -679,7 +681,37 @@ export function RecordPage({
           className="flex flex-1 flex-col overflow-y-auto overscroll-contain"
         >
           <div className="flex flex-col gap-6 px-5 pt-5 pb-8">
-            {/* 1. Type */}
+            {/* 1. Date */}
+            <div className="flex flex-col gap-2">
+              <label
+                htmlFor="entry-date-input"
+                className="text-[13px] font-medium text-ink-muted dark:text-ink-muted-dark"
+              >
+                {dateLabel}
+              </label>
+              <input
+                id="entry-date-input"
+                type="date"
+                value={consumedAt}
+                max={todayISO}
+                onChange={(e) => {
+                  setConsumedAt(e.target.value);
+                  setValidationErrors((prev) => ({ ...prev, consumedAt: undefined }));
+                }}
+                className={`min-h-[50px] w-full rounded-2xl border bg-surface px-4 text-[15px] tabular-nums text-ink focus:border-accent focus:outline-none dark:bg-surface-dark dark:text-ink-dark dark:focus:border-accent-dark ${
+                  validationErrors.consumedAt
+                    ? 'border-[#B13D33] dark:border-[#E68A82]'
+                    : 'border-hairline dark:border-hairline-dark'
+                }`}
+              />
+              {validationErrors.consumedAt && (
+                <p className="text-[12px] font-medium text-[#A63D34] dark:text-[#E68A82]">
+                  {validationErrors.consumedAt}
+                </p>
+              )}
+            </div>
+
+            {/* 2. Type */}
             <div className="flex flex-col gap-2">
               <span className="text-[13px] font-medium text-ink-muted dark:text-ink-muted-dark">
                 Type
@@ -885,7 +917,42 @@ export function RecordPage({
               )}
             </div>
 
-            {/* 3b. Seasons watched (TV Series only) */}
+            {/* 5. Rewatchable / Re-readable checkbox */}
+            <button
+              type="button"
+              role="checkbox"
+              aria-checked={rewatchable}
+              onClick={() => setRewatchable((prev) => !prev)}
+              className="flex min-h-[54px] w-full items-center justify-between rounded-2xl border border-hairline bg-surface px-4 text-left transition-colors active:scale-[0.99] dark:border-hairline-dark dark:bg-surface-dark"
+            >
+              <span className="text-[15px] font-medium text-ink dark:text-ink-dark">
+                {getRewatchableLabel(type, true)}
+              </span>
+              <span
+                className={`flex h-6 w-6 items-center justify-center rounded-lg border transition-colors ${
+                  rewatchable
+                    ? 'border-accent bg-accent text-white dark:border-accent-dark dark:bg-accent-dark dark:text-[#121C1A]'
+                    : 'border-[#C9C2B6] bg-transparent dark:border-[#4A443C]'
+                }`}
+              >
+                {rewatchable && <Check className="h-4 w-4" strokeWidth={2.8} aria-hidden="true" />}
+              </span>
+            </button>
+
+            {/* 6. Watched in / Read in (language) */}
+            <LanguageSelect
+              id="entry-language-select"
+              label={languageLabel}
+              value={watchedLanguage}
+              onChange={(lang) => {
+                userTouchedLanguageRef.current = true;
+                setWatchedLanguage(lang);
+              }}
+              titleLanguages={titleLanguages}
+              placeholder={type === 'book' ? 'Select reading language' : 'Select audio language'}
+            />
+
+            {/* 7. Seasons watched (TV Series only) */}
             {type === 'tv' && (
               <div className="flex flex-col gap-2.5">
                 <div className="flex items-center justify-between gap-2">
@@ -982,71 +1049,7 @@ export function RecordPage({
               </div>
             )}
 
-            {/* 4. Rewatchable / Re-readable checkbox */}
-            <button
-              type="button"
-              role="checkbox"
-              aria-checked={rewatchable}
-              onClick={() => setRewatchable((prev) => !prev)}
-              className="flex min-h-[54px] w-full items-center justify-between rounded-2xl border border-hairline bg-surface px-4 text-left transition-colors active:scale-[0.99] dark:border-hairline-dark dark:bg-surface-dark"
-            >
-              <span className="text-[15px] font-medium text-ink dark:text-ink-dark">
-                {getRewatchableLabel(type, true)}
-              </span>
-              <span
-                className={`flex h-6 w-6 items-center justify-center rounded-lg border transition-colors ${
-                  rewatchable
-                    ? 'border-accent bg-accent text-white dark:border-accent-dark dark:bg-accent-dark dark:text-[#121C1A]'
-                    : 'border-[#C9C2B6] bg-transparent dark:border-[#4A443C]'
-                }`}
-              >
-                {rewatchable && <Check className="h-4 w-4" strokeWidth={2.8} aria-hidden="true" />}
-              </span>
-            </button>
-
-            {/* 5. Watched in / Read in (language) */}
-            <LanguageSelect
-              id="entry-language-select"
-              label={languageLabel}
-              value={watchedLanguage}
-              onChange={(lang) => {
-                userTouchedLanguageRef.current = true;
-                setWatchedLanguage(lang);
-              }}
-              titleLanguages={titleLanguages}
-              placeholder={type === 'book' ? 'Select reading language' : 'Select audio language'}
-            />
-
-            {/* 6. Date */}
-            <div className="flex flex-col gap-2">
-              <label
-                htmlFor="entry-date-input"
-                className="text-[13px] font-medium text-ink-muted dark:text-ink-muted-dark"
-              >
-                {dateLabel}
-              </label>
-              <input
-                id="entry-date-input"
-                type="date"
-                value={consumedAt}
-                onChange={(e) => {
-                  setConsumedAt(e.target.value);
-                  setValidationErrors((prev) => ({ ...prev, consumedAt: undefined }));
-                }}
-                className={`min-h-[50px] w-full rounded-2xl border bg-surface px-4 text-[15px] tabular-nums text-ink focus:border-accent focus:outline-none dark:bg-surface-dark dark:text-ink-dark dark:focus:border-accent-dark ${
-                  validationErrors.consumedAt
-                    ? 'border-[#B13D33] dark:border-[#E68A82]'
-                    : 'border-hairline dark:border-hairline-dark'
-                }`}
-              />
-              {validationErrors.consumedAt && (
-                <p className="text-[12px] font-medium text-[#A63D34] dark:text-[#E68A82]">
-                  {validationErrors.consumedAt}
-                </p>
-              )}
-            </div>
-
-            {/* 7. Remarks */}
+            {/* 8. Remarks */}
             <div className="flex flex-col gap-2">
               <label
                 htmlFor="entry-remarks-input"
