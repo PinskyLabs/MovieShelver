@@ -3,7 +3,7 @@ import { toPng } from 'html-to-image';
 import { ArrowLeft, Loader2, Share2 } from 'lucide-react';
 import { CONFIG } from '../config';
 import type { Entry } from '../types';
-import { isSampleItem } from '../utils/linkState';
+import { shouldHideItemArtwork } from '../utils/linkState';
 import {
   buildShareCardFileName,
   loadEntryArtworkDataUrl,
@@ -78,10 +78,10 @@ export function ShareCardPage({
   }, [registerCloseGuard, onClose]);
 
   useEffect(() => {
-    if (isSampleItem(entry) || entry.linkState === 'unresolved') {
-      const empty: ArtworkLoadResult = { dataUrl: null, method: 'none' };
-      artworkPromiseRef.current = Promise.resolve(empty);
-      setArtwork(empty);
+    if (shouldHideItemArtwork(entry)) {
+      const emptyResult: ArtworkLoadResult = { dataUrl: null, method: 'none' };
+      artworkPromiseRef.current = Promise.resolve(emptyResult);
+      setArtwork(emptyResult);
       setLoadingArtwork(false);
       return;
     }

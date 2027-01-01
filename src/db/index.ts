@@ -7,7 +7,6 @@ import type {
   EntryDetails,
   ImportSummary,
   OmdbCacheRecord,
-  PosterCacheRecord,
   WishlistItem,
   YearNote,
 } from '../types';
@@ -51,7 +50,6 @@ class MovieShelverDB extends Dexie {
   omdbCache!: Table<OmdbCacheRecord, string>;
   bookCoverCache!: Table<BookCoverCacheRecord, string>;
   bookDetailsCache!: Table<BookDetailsCacheRecord, string>;
-  posterCache!: Table<PosterCacheRecord, string>;
   wishlist!: Table<WishlistItem, string>;
 
   constructor() {
@@ -264,67 +262,41 @@ class MovieShelverDB extends Dexie {
           });
       });
 
-    // Version 9: Add linkState trust level ('picked' | 'manual' | 'auto' | 'unresolved' | 'none'),
-    // metaTitle, and isSample flag so automatic lookups never corrupt trusted or sample entries.
+    // Version 9: Add linkState and isSample trust tracking without touching existing data.
+    // Existing entries/wishlist items saved with an externalId/imdbId/olWorkKey are marked 'picked';
+    // others are marked 'none'.
     this.version(9)
       .stores({
         entries:
-          'id, type, consumedAt, rating, createdAt, title, titleKey, externalId, imdbId, olWorkKey, needsRefresh, linkState',
+          'id, type, consumedAt, rating, createdAt, title, titleKey, externalId, imdbId, olWorkKey, needsRefresh, linkState, isSample',
         yearNotes: 'year',
         omdbCache: 'imdbId, cachedAt',
         bookCoverCache: 'cacheKey, cachedAt',
         bookDetailsCache: 'workKey, cachedAt',
         wishlist:
-          'id, type, priority, recordedAt, createdAt, titleKey, imdbId, olWorkKey, linkState',
+          'id, type, priority, recordedAt, createdAt, titleKey, imdbId, olWorkKey, linkState, isSample',
       })
       .upgrade(async (tx) => {
-        const hasLinkedId = (record: Record<string, unknown>): boolean => {
-          const ext = typeof record.externalId === 'string' ? record.externalId.trim() : '';
-          const imdb = typeof record.imdbId === 'string' ? record.imdbId.trim() : '';
-          const ol = typeof record.olWorkKey === 'string' ? record.olWorkKey.trim() : '';
-          return Boolean(ext || imdb || ol);
+        const assignLinkState = (record: Record<string, unknown>) => {
+          if (
+            typeof record.linkState === 'string' &&
+            ['picked', 'manual', 'auto', 'unresolved', 'none'].includes(record.linkState)
+          ) {
+            return;
+          }
+          const hasId =
+            (typeof record.externalId === 'string' && record.externalId.trim().length > 0) ||
+            (typeof record.imdbId === 'string' && record.imdbId.trim().length > 0) ||
+            (typeof record.olWorkKey === 'string' && record.olWorkKey.trim().length > 0);
+          record.linkState = hasId ? 'picked' : 'none';
+          if (typeof record.id === 'string' && record.id.startsWith('sample-')) {
+            record.isSample = true;
+          }
         };
 
-        await tx
-          .table('entries')
-          .toCollection()
-          .modify((entry: Record<string, unknown>) => {
-            const id = typeof entry.id === 'string' ? entry.id : '';
-            if (id.startsWith('sample-')) {
-              entry.isSample = true;
-            }
-            if (typeof entry.linkState !== 'string') {
-              entry.linkState = hasLinkedId(entry) ? 'picked' : 'none';
-            }
-          });
-
-        await tx
-          .table('wishlist')
-          .toCollection()
-          .modify((item: Record<string, unknown>) => {
-            const id = typeof item.id === 'string' ? item.id : '';
-            if (id.startsWith('sample-')) {
-              item.isSample = true;
-            }
-            if (typeof item.linkState !== 'string') {
-              item.linkState = hasLinkedId(item) ? 'picked' : 'none';
-            }
-          });
+        await tx.table('entries').toCollection().modify(assignLinkState);
+        await tx.table('wishlist').toCollection().modify(assignLinkState);
       });
-
-    // Version 10: Add local posterCache table storing resized image blobs for offline display.
-    // Existing tables and data are completely untouched.
-    this.version(10).stores({
-      entries:
-        'id, type, consumedAt, rating, createdAt, title, titleKey, externalId, imdbId, olWorkKey, needsRefresh, linkState',
-      yearNotes: 'year',
-      omdbCache: 'imdbId, cachedAt',
-      bookCoverCache: 'cacheKey, cachedAt',
-      bookDetailsCache: 'workKey, cachedAt',
-      posterCache: 'key, sourceUrl, savedAt',
-      wishlist:
-        'id, type, priority, recordedAt, createdAt, titleKey, imdbId, olWorkKey, linkState',
-    });
   }
 }
 
@@ -353,11 +325,6 @@ export async function updateEntryFields(
 
 export async function deleteEntry(id: string): Promise<void> {
   await db.entries.delete(id);
-  try {
-    await db.posterCache.delete(`entry:${id}`);
-  } catch {
-    // Non-fatal
-  }
 }
 
 export async function saveYearNote(year: number, text: string): Promise<void> {
@@ -487,41 +454,6 @@ export async function updateWishlistItemFields(
 
 export async function deleteWishlistItem(id: string): Promise<void> {
   await db.wishlist.delete(id);
-  try {
-    await db.posterCache.delete(`wishlist:${id}`);
-  } catch {
-    // Non-fatal
-  }
-}
-
-export async function getPosterCacheRecord(key: string): Promise<PosterCacheRecord | null> {
-  if (!key) return null;
-  try {
-    return (await db.posterCache.get(key)) ?? null;
-  } catch {
-    return null;
-  }
-}
-
-export async function getPosterCacheBySourceUrl(
-  sourceUrl: string
-): Promise<PosterCacheRecord | null> {
-  const clean = sourceUrl.trim();
-  if (!clean) return null;
-  try {
-    return (await db.posterCache.where('sourceUrl').equals(clean).first()) ?? null;
-  } catch {
-    return null;
-  }
-}
-
-export async function putPosterCacheRecord(record: PosterCacheRecord): Promise<void> {
-  if (!record.key || !record.blob) return;
-  try {
-    await db.posterCache.put(record);
-  } catch {
-    // Quota or storage failure should never break app flow
-  }
 }
 
 /**
@@ -680,7 +612,6 @@ export async function clearAllData(): Promise<void> {
       db.omdbCache,
       db.bookCoverCache,
       db.bookDetailsCache,
-      db.posterCache,
       db.wishlist,
     ],
     async () => {
@@ -689,7 +620,6 @@ export async function clearAllData(): Promise<void> {
       await db.omdbCache.clear();
       await db.bookCoverCache.clear();
       await db.bookDetailsCache.clear();
-      await db.posterCache.clear();
       await db.wishlist.clear();
     }
   );

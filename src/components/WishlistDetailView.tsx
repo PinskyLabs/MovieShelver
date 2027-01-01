@@ -31,9 +31,12 @@ import {
   getHighResOmdbPosterUrl,
   normalizePosterUrl,
 } from '../utils/format';
-import { hasAnyLinkedData, isSampleItem, shouldHideItemArtwork } from '../utils/linkState';
+import {
+  isSampleItem,
+  isUnresolvedItem,
+  shouldHideItemArtwork,
+} from '../utils/linkState';
 import { isWishlistItemLinked } from '../utils/match';
-import { getWishlistPosterCacheKey, useCachedPosterUrl } from '../utils/posterCache';
 import { getTypeLabel } from '../utils/summary';
 import { BookCover } from './BookCover';
 import { BottomSheet } from './BottomSheet';
@@ -57,18 +60,16 @@ interface WishlistDetailViewProps {
   onRecordIt: (item: WishlistItem) => void;
   onViewRecordedEntry: (entryId: string) => void;
   onEdit: (item: WishlistItem, focusPicker?: boolean) => void;
-  onChangeLinkedTitle?: (item: WishlistItem) => void;
+  onChangeLink?: (item: WishlistItem) => void;
   onUnlink?: (item: WishlistItem) => void;
   onDelete: (id: string) => void;
   onRefreshDetails: (item: WishlistItem, manual: boolean) => Promise<boolean>;
   registerCloseGuard?: (guard: () => void) => void;
-  zIndexClass?: string;
 }
 
 const CLOSE_ANIMATION_MS = 240;
 
 function isMissingWishlistDetails(item: WishlistItem): boolean {
-  if (isSampleItem(item) || item.linkState === 'unresolved') return false;
   if (!isWishlistItemLinked(item)) return false;
   if (item.type === 'book') {
     return (
@@ -110,16 +111,15 @@ export function WishlistDetailView({
   onRecordIt,
   onViewRecordedEntry,
   onEdit,
-  onChangeLinkedTitle,
+  onChangeLink,
   onUnlink,
   onDelete,
   onRefreshDetails,
   registerCloseGuard,
-  zIndexClass = 'z-40',
 }: WishlistDetailViewProps) {
-  const sample = isSampleItem(item);
   const linked = isWishlistItemLinked(item);
-  const effectiveHideImage = shouldHideItemArtwork(item, hideImage);
+  const canAutoFetch = linked && !isSampleItem(item) && !isUnresolvedItem(item);
+  const effectiveHideImage = hideImage || shouldHideItemArtwork(item);
   const priority = getPriorityConfig(item.priority);
   const priorityColor = isDark ? priority.darkColor : priority.color;
 
@@ -156,13 +156,6 @@ export function WishlistDetailView({
   }, [highResPosterUrl, originalPosterUrl]);
   const [candidateIndex, setCandidateIndex] = useState(0);
   const [posterLoaded, setPosterLoaded] = useState(false);
-
-  const fallbackHeroPosterUrl = effectiveHideImage ? undefined : candidateUrls[candidateIndex];
-  const cachedHeroPosterUrl = useCachedPosterUrl(
-    getWishlistPosterCacheKey(item.id),
-    fallbackHeroPosterUrl,
-    effectiveHideImage || !linked || item.type === 'book'
-  );
 
   useEffect(() => {
     setCandidateIndex(0);
@@ -248,10 +241,6 @@ export function WishlistDetailView({
   useEffect(() => {
     if (!registerCloseGuard) return;
     registerCloseGuard(() => {
-      if (unlinkConfirmOpen) {
-        setUnlinkConfirmOpen(false);
-        return;
-      }
       if (confirmOpen) {
         setConfirmOpen(false);
         return;
@@ -262,15 +251,11 @@ export function WishlistDetailView({
       }
       requestClose();
     });
-  }, [registerCloseGuard, unlinkConfirmOpen, confirmOpen, menuOpen, requestClose]);
+  }, [registerCloseGuard, confirmOpen, menuOpen, requestClose]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
-      if (unlinkConfirmOpen) {
-        setUnlinkConfirmOpen(false);
-        return;
-      }
       if (confirmOpen) {
         setConfirmOpen(false);
         return;
@@ -283,11 +268,11 @@ export function WishlistDetailView({
     };
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
-  }, [unlinkConfirmOpen, confirmOpen, menuOpen, requestClose]);
+  }, [confirmOpen, menuOpen, requestClose]);
 
-  // Lazily fetch missing details once (cache-first) for linked items
+  // Lazily fetch missing details once (cache-first) for linked non-sample items
   useEffect(() => {
-    if (!linked) return;
+    if (!canAutoFetch) return;
     if (lazyAttemptedRef.current.has(item.id)) return;
     if (!isMissingWishlistDetails(item)) return;
     if (!isOnline && !item.imdbId && !item.olWorkKey) return;
@@ -300,10 +285,10 @@ export function WishlistDetailView({
         if (!ok && isOnline) setFetchFailed(true);
       })
       .finally(() => setRefreshing(false));
-  }, [item, linked, isOnline, onRefreshDetails]);
+  }, [item, canAutoFetch, isOnline, onRefreshDetails]);
 
   const handleManualRefresh = async () => {
-    if (!linked || refreshing) return;
+    if (!canAutoFetch || refreshing) return;
     setMenuOpen(false);
     setRefreshing(true);
     setFetchFailed(false);
@@ -411,27 +396,6 @@ export function WishlistDetailView({
     </button>
   );
 
-  const renderUnverifiedBanner = () => {
-    if (item.linkState !== 'unresolved' || !onChangeLinkedTitle) return null;
-    return (
-      <div
-        role="status"
-        className="flex items-center justify-between gap-3 rounded-2xl border border-hairline bg-surface-muted/55 px-3.5 py-2.5 text-[13px] dark:border-hairline-dark dark:bg-surface-muted-dark/55"
-      >
-        <span className="min-w-0 flex-1 text-ink-muted dark:text-ink-muted-dark">
-          Details not verified
-        </span>
-        <button
-          type="button"
-          onClick={() => onChangeLinkedTitle(item)}
-          className="shrink-0 rounded-xl bg-accent/12 px-3 py-1.5 text-[12px] font-semibold text-accent transition-colors hover:bg-accent/20 dark:bg-accent-dark/15 dark:text-accent-dark"
-        >
-          Link to the right title
-        </button>
-      </div>
-    );
-  };
-
   const renderMenuItems = () => (
     <div
       role="menu"
@@ -449,35 +413,7 @@ export function WishlistDetailView({
         <Pencil className="h-4 w-4 shrink-0 text-accent dark:text-accent-dark" aria-hidden="true" />
         <span>Edit</span>
       </button>
-      {onChangeLinkedTitle && (
-        <button
-          type="button"
-          role="menuitem"
-          onClick={() => {
-            setMenuOpen(false);
-            onChangeLinkedTitle(item);
-          }}
-          className="flex min-h-[44px] w-full items-center gap-3 px-4 text-left text-[14px] font-medium text-ink transition-colors hover:bg-surface-muted dark:text-ink-dark dark:hover:bg-surface-muted-dark"
-        >
-          <Link2 className="h-4 w-4 shrink-0 text-accent dark:text-accent-dark" aria-hidden="true" />
-          <span>Change linked title</span>
-        </button>
-      )}
-      {onUnlink && hasAnyLinkedData(item) && (
-        <button
-          type="button"
-          role="menuitem"
-          onClick={() => {
-            setMenuOpen(false);
-            setUnlinkConfirmOpen(true);
-          }}
-          className="flex min-h-[44px] w-full items-center gap-3 px-4 text-left text-[14px] font-medium text-ink transition-colors hover:bg-surface-muted dark:text-ink-dark dark:hover:bg-surface-muted-dark"
-        >
-          <Unlink className="h-4 w-4 shrink-0 text-accent dark:text-accent-dark" aria-hidden="true" />
-          <span>Unlink</span>
-        </button>
-      )}
-      {linked && !sample && (
+      {canAutoFetch && (
         <button
           type="button"
           role="menuitem"
@@ -492,6 +428,35 @@ export function WishlistDetailView({
             aria-hidden="true"
           />
           <span>Refresh details</span>
+        </button>
+      )}
+      {!isSampleItem(item) && (onChangeLink || linked) && (
+        <button
+          type="button"
+          role="menuitem"
+          onClick={() => {
+            setMenuOpen(false);
+            if (onChangeLink) onChangeLink(item);
+            else onEdit(item, true);
+          }}
+          className="flex min-h-[44px] w-full items-center gap-3 px-4 text-left text-[14px] font-medium text-ink transition-colors hover:bg-surface-muted dark:text-ink-dark dark:hover:bg-surface-muted-dark"
+        >
+          <Link2 className="h-4 w-4 shrink-0 text-accent dark:text-accent-dark" aria-hidden="true" />
+          <span>{linked ? 'Change linked title' : 'Link to a title'}</span>
+        </button>
+      )}
+      {onUnlink && !isSampleItem(item) && linked && (
+        <button
+          type="button"
+          role="menuitem"
+          onClick={() => {
+            setMenuOpen(false);
+            setUnlinkConfirmOpen(true);
+          }}
+          className="flex min-h-[44px] w-full items-center gap-3 px-4 text-left text-[14px] font-medium text-ink transition-colors hover:bg-surface-muted dark:text-ink-dark dark:hover:bg-surface-muted-dark"
+        >
+          <Unlink className="h-4 w-4 shrink-0 text-ink-muted dark:text-ink-muted-dark" aria-hidden="true" />
+          <span>Unlink</span>
         </button>
       )}
       <button
@@ -526,8 +491,8 @@ export function WishlistDetailView({
       />
       <ConfirmDialog
         open={unlinkConfirmOpen}
-        title="Unlink title details?"
-        description={`Remove fetched details and cover art from "${item.title}"? Your priority and added date will be kept.`}
+        title="Unlink this title?"
+        description="This clears the fetched cover, description, and details. Your priority and added date stay untouched."
         confirmLabel="Unlink"
         cancelLabel="Cancel"
         destructive
@@ -548,7 +513,7 @@ export function WishlistDetailView({
 
     return (
       <>
-        <div className={`pointer-events-none fixed inset-0 ${zIndexClass} flex justify-center`}>
+        <div className="pointer-events-none fixed inset-0 z-40 flex justify-center">
           <div
             ref={pageRef}
             role="dialog"
@@ -603,10 +568,10 @@ export function WishlistDetailView({
                 </div>
               </div>
 
-              {renderUnverifiedBanner()}
-
-              {(item.description || item.plot) && (
-                <ExpandableText text={(item.description ?? item.plot) as string} />
+              {!isSampleItem(item) && isUnresolvedItem(item) && (
+                <p className="rounded-2xl border border-hairline bg-surface-muted/45 px-3.5 py-2.5 text-[13px] text-ink-muted dark:border-hairline-dark dark:bg-surface-muted-dark/45 dark:text-ink-muted-dark">
+                  Details not verified
+                </p>
               )}
 
               {renderWishlistMetaRows()}
@@ -614,16 +579,17 @@ export function WishlistDetailView({
               <div className="flex flex-col gap-3">
                 {renderRecordButton()}
 
-                {item.linkState !== 'unresolved' && (
-                  <button
-                    type="button"
-                    onClick={() => onEdit(item, true)}
-                    className="flex min-h-[50px] w-full items-center justify-center gap-2 rounded-2xl border border-hairline bg-surface px-4 text-[15px] font-semibold text-ink transition-colors hover:bg-surface-muted active:scale-[0.98] dark:border-hairline-dark dark:bg-surface-dark dark:text-ink-dark dark:hover:bg-surface-muted-dark"
-                  >
-                    <Link2 className="h-4 w-4 text-accent dark:text-accent-dark" aria-hidden="true" />
-                    <span>Link to a title</span>
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (onChangeLink) onChangeLink(item);
+                    else onEdit(item, true);
+                  }}
+                  className="flex min-h-[50px] w-full items-center justify-center gap-2 rounded-2xl border border-hairline bg-surface px-4 text-[15px] font-semibold text-ink transition-colors hover:bg-surface-muted active:scale-[0.98] dark:border-hairline-dark dark:bg-surface-dark dark:text-ink-dark dark:hover:bg-surface-muted-dark"
+                >
+                  <Link2 className="h-4 w-4 text-accent dark:text-accent-dark" aria-hidden="true" />
+                  <span>{isUnresolvedItem(item) ? 'Link to the right title' : 'Link to a title'}</span>
+                </button>
               </div>
             </div>
           </div>
@@ -684,7 +650,6 @@ export function WishlistDetailView({
           title={`${item.title} details`}
           fullHeight
           header={sheetHeader}
-          zIndexClass={zIndexClass}
         >
           <div className="flex flex-col gap-5 pb-4">
             {/* Header row */}
@@ -696,7 +661,6 @@ export function WishlistDetailView({
                   coverEditionKey={item.coverEditionKey}
                   isbn={item.isbn}
                   posterUrl={item.posterUrl}
-                  cacheKey={getWishlistPosterCacheKey(item.id)}
                   creator={item.creator}
                   releaseYear={item.releaseYear}
                   isDark={isDark}
@@ -727,8 +691,6 @@ export function WishlistDetailView({
             </div>
 
             {renderRecordButton()}
-
-            {renderUnverifiedBanner()}
 
             {refreshing && <DetailSkeleton />}
 
@@ -810,8 +772,7 @@ export function WishlistDetailView({
   }
 
   // 3) Linked Movie / TV Series — full-screen hero layout matching MediaDetailPage
-  const activePosterUrl = effectiveHideImage ? undefined : cachedHeroPosterUrl;
-  const isBlobPoster = Boolean(activePosterUrl?.startsWith('blob:'));
+  const activePosterUrl = effectiveHideImage ? undefined : candidateUrls[candidateIndex];
   const hasPosterCandidate = !effectiveHideImage && Boolean(activePosterUrl);
   const palette = getPlaceholderPalette(item.title);
   const placeholderBg = isDark ? palette.darkBg : palette.lightBg;
@@ -819,11 +780,11 @@ export function WishlistDetailView({
   const firstLetter = item.title.trim().charAt(0).toUpperCase() || '?';
 
   const handlePosterError = () => {
-    setPosterLoaded(false);
-    if (isBlobPoster) return;
     if (candidateIndex + 1 < candidateUrls.length) {
+      setPosterLoaded(false);
       setCandidateIndex((prev) => prev + 1);
     } else {
+      setPosterLoaded(false);
       setCandidateIndex(candidateUrls.length);
     }
   };
@@ -865,7 +826,7 @@ export function WishlistDetailView({
 
   return (
     <>
-      <div className={`pointer-events-none fixed inset-0 ${zIndexClass} flex justify-center`}>
+      <div className="pointer-events-none fixed inset-0 z-40 flex justify-center">
         <div
           ref={pageRef}
           role="dialog"
@@ -1007,8 +968,6 @@ export function WishlistDetailView({
               </div>
 
               {renderRecordButton()}
-
-              {renderUnverifiedBanner()}
 
               {refreshing && <DetailSkeleton />}
 

@@ -54,7 +54,7 @@ export const CONFIG = {
   FEEDBACK_DRAFT_BUG_STORAGE_KEY: 'movieshelver:feedbackDraft:bug',
   FEEDBACK_DRAFT_IDEA_STORAGE_KEY: 'movieshelver:feedbackDraft:idea',
   FEEDBACK_LAST_SENT_STORAGE_KEY: 'movieshelver:feedbackLastSent',
-  LINK_REPAIR_VERSION_KEY: 'movieshelver:linkRepairDone:v1',
+  LINK_RECHECK_DONE_STORAGE_KEY: 'movieshelver:linkRecheckDone:v1',
 } as const;
 
 export interface WishlistPriorityConfig {

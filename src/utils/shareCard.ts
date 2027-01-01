@@ -2,13 +2,11 @@ import { Capacitor } from '@capacitor/core';
 import { Directory, Filesystem } from '@capacitor/filesystem';
 import { Share } from '@capacitor/share';
 import { CONFIG } from '../config';
-import { getPosterCacheBySourceUrl, getPosterCacheRecord } from '../db';
 import type { Entry } from '../types';
 import { getBookCoverCandidates } from './bookCover';
 import { getHighResOmdbPosterUrl, normalizePosterUrl } from './format';
-import { getEntryPosterCacheKey } from './posterCache';
 
-export type ArtworkLoadMethod = 'cache' | 'direct' | 'proxy' | 'none' | 'failed';
+export type ArtworkLoadMethod = 'direct' | 'proxy' | 'none' | 'failed';
 
 export interface ArtworkLoadResult {
   dataUrl: string | null;
@@ -138,25 +136,6 @@ export async function fetchArtworkUrlAsDataUrl(
 
 export async function loadEntryArtworkDataUrl(entry: Entry): Promise<ArtworkLoadResult> {
   const candidates = buildShareCardArtworkCandidates(entry);
-
-  // Check local posterCache first so share cards work instantly offline
-  try {
-    const byKey = await getPosterCacheRecord(getEntryPosterCacheKey(entry.id));
-    if (byKey?.blob && byKey.blob.size > 0) {
-      const dataUrl = await blobToDataUrl(byKey.blob);
-      return { dataUrl, method: 'cache', sourceUrl: byKey.sourceUrl };
-    }
-    for (const url of candidates) {
-      const byUrl = await getPosterCacheBySourceUrl(url);
-      if (byUrl?.blob && byUrl.blob.size > 0) {
-        const dataUrl = await blobToDataUrl(byUrl.blob);
-        return { dataUrl, method: 'cache', sourceUrl: byUrl.sourceUrl };
-      }
-    }
-  } catch {
-    // Fall through to network fetch
-  }
-
   if (candidates.length === 0) {
     return { dataUrl: null, method: 'none' };
   }

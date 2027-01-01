@@ -1,13 +1,11 @@
 import { useEffect, useState } from 'react';
 import type { EntryType } from '../types';
 import { normalizePosterUrl } from '../utils/format';
-import { useCachedPosterUrl } from '../utils/posterCache';
 import { PosterPlaceholder } from './PosterPlaceholder';
 
 interface PosterImageProps {
   title: string;
   posterUrl?: string;
-  cacheKey?: string;
   creator?: string;
   releaseYear?: string;
   type?: EntryType;
@@ -22,7 +20,6 @@ interface PosterImageProps {
 export function PosterImage({
   title,
   posterUrl,
-  cacheKey,
   creator,
   releaseYear,
   type,
@@ -34,16 +31,15 @@ export function PosterImage({
   hideImage = false,
 }: PosterImageProps) {
   const normalizedUrl = hideImage ? undefined : normalizePosterUrl(posterUrl);
-  const resolvedUrl = useCachedPosterUrl(cacheKey, normalizedUrl, hideImage);
   const [failed, setFailed] = useState(false);
   const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
     setFailed(false);
     setLoaded(false);
-  }, [resolvedUrl]);
+  }, [normalizedUrl]);
 
-  const showImage = !hideImage && Boolean(resolvedUrl) && !failed;
+  const showImage = !hideImage && Boolean(normalizedUrl) && !failed;
   const showSkeleton = showImage && !loaded;
 
   return (
@@ -69,7 +65,7 @@ export function PosterImage({
 
       {showImage && (
         <img
-          src={resolvedUrl}
+          src={normalizedUrl}
           alt={`${title} poster`}
           loading={loading}
           decoding="async"

@@ -1,13 +1,14 @@
 import { CONFIG } from '../config';
-import { normalizeTitle } from '../utils/match';
-import { pickFirstIsbn } from '../utils/bookCover';
-import { dedupeLanguages } from '../utils/format';
+import { getCachedBookCoverLookup, setCachedBookCoverLookup } from '../db';
+import { pickFirstIsbn, sanitizeIsbn } from '../utils/bookCover';
+import { dedupeLanguages, normalizePosterUrl } from '../utils/format';
+import { extractMatchYear, normalizeTitle } from '../utils/match';
 import { fetchWithTimeout } from './providers/types';
 
 export const STRICT_BOOK_SEARCH_FIELDS =
   'key,title,author_name,first_publish_year,cover_i,cover_edition_key,isbn,edition_count,language,number_of_pages_median';
 
-export interface StrictBookDoc {
+export interface OpenLibrarySearchCandidate {
   key?: string;
   title?: string;
   author_name?: string[];
@@ -20,8 +21,8 @@ export interface StrictBookDoc {
   number_of_pages_median?: number;
 }
 
-interface StrictBookSearchResponse {
-  docs?: StrictBookDoc[];
+interface OpenLibrarySearchPayload {
+  docs?: OpenLibrarySearchCandidate[];
 }
 
 export interface ResolvedBookMatch {
@@ -29,23 +30,37 @@ export interface ResolvedBookMatch {
   title: string;
   metaTitle: string;
   authors?: string[];
-  firstPublishYear?: string;
+  creator?: string;
+  releaseYear?: string;
   coverId?: number;
   coverEditionKey?: string;
   isbn?: string;
-  editionCount: number;
-  languages: string[];
+  posterUrl?: string;
   pageCount?: number;
+  languages: string[];
+  editionCount: number;
   score: number;
+  fromCache?: boolean;
 }
 
-export interface ResolveBookInput {
-  title: string;
-  author?: string;
-  year?: string | number;
+function parseWorkKey(raw?: string): string | null {
+  if (!raw) return null;
+  const cleaned = raw.trim().replace(/^ol-/i, '').replace(/^\/?works\//i, '').trim();
+  return /^OL\d+W$/i.test(cleaned) ? cleaned.toUpperCase() : null;
 }
 
-function normalizeTextToken(value: string): string {
+function parseEditionKey(raw?: string): string | undefined {
+  if (!raw) return undefined;
+  const cleaned = raw.trim().replace(/^\/?books\//i, '').trim();
+  return /^OL\d+M$/i.test(cleaned) ? cleaned.toUpperCase() : undefined;
+}
+
+function buildCoverUrl(coverId?: number): string | undefined {
+  if (typeof coverId !== 'number' || !Number.isFinite(coverId) || coverId <= 0) return undefined;
+  return `${CONFIG.OPEN_LIBRARY_COVER_URL}/${Math.round(coverId)}-M.jpg`;
+}
+
+function normalizeAuthorText(value: string): string {
   return value
     .toLowerCase()
     .normalize('NFD')
@@ -55,124 +70,105 @@ function normalizeTextToken(value: string): string {
     .trim();
 }
 
-function extractLastName(rawAuthor: string): string {
-  const cleaned = normalizeTextToken(rawAuthor);
-  if (!cleaned) return '';
-  const parts = cleaned.split(' ').filter(Boolean);
-  return parts[parts.length - 1] ?? '';
+function extractLastName(fullName: string): string {
+  const parts = normalizeAuthorText(fullName).split(' ').filter(Boolean);
+  return parts.length > 0 ? parts[parts.length - 1] : '';
 }
 
-function extractAuthorLastNames(rawAuthor: string): Set<string> {
-  const result = new Set<string>();
-  for (const part of rawAuthor.split(/[,;&/]+|\band\b/i)) {
-    const last = extractLastName(part);
-    if (last.length >= 2) {
-      result.add(last);
-    }
+function splitAuthorHints(rawAuthor?: string | string[]): string[] {
+  if (!rawAuthor) return [];
+  const rawList = Array.isArray(rawAuthor) ? rawAuthor : rawAuthor.split(/[,;&]+/);
+  return rawList.map((name) => name.trim()).filter(Boolean);
+}
+
+function hasAuthorOverlap(hintAuthors: string[], candidateAuthors: string[]): boolean {
+  if (hintAuthors.length === 0) return true;
+  if (candidateAuthors.length === 0) return false;
+
+  const hintLastNames = new Set(hintAuthors.map(extractLastName).filter(Boolean));
+  const hintFullNames = new Set(hintAuthors.map(normalizeAuthorText).filter(Boolean));
+
+  for (const cand of candidateAuthors) {
+    const normCand = normalizeAuthorText(cand);
+    const candLast = extractLastName(cand);
+    if (normCand && hintFullNames.has(normCand)) return true;
+    if (candLast && hintLastNames.has(candLast)) return true;
   }
-  return result;
-}
 
-function parseWorkKey(raw?: string): string | null {
-  if (!raw) return null;
-  const cleaned = raw.trim().replace(/^ol-/i, '').replace(/^\/?works\//i, '');
-  return /^OL\d+W$/i.test(cleaned) ? cleaned.toUpperCase() : null;
-}
-
-function parseEditionKey(raw?: string): string | undefined {
-  if (!raw) return undefined;
-  const cleaned = raw.trim().replace(/^\/?books\//i, '');
-  return /^OL\d+M$/i.test(cleaned) ? cleaned.toUpperCase() : undefined;
-}
-
-function parseYearHint(raw?: string | number): number | null {
-  if (typeof raw === 'number' && Number.isFinite(raw) && raw >= 1000 && raw <= 2200) {
-    return Math.round(raw);
-  }
-  if (typeof raw === 'string') {
-    const match = /(\d{4})/.exec(raw.trim());
-    if (match) {
-      const parsed = Number(match[1]);
-      if (parsed >= 1000 && parsed <= 2200) return parsed;
-    }
-  }
-  return null;
+  return false;
 }
 
 /**
- * Checks whether a candidate title is the entry title followed by a subtitle
- * separator (":" or "-", "–", "—").
+ * Checks whether `candidateTitle` starts with `entryTitle` followed by a colon or dash subtitle separator.
  */
-function isSubtitleMatch(candidateTitle: string, entryTitle: string): boolean {
-  const normEntry = normalizeTitle(entryTitle);
+function isSubtitleMatch(rawEntryTitle: string, rawCandidateTitle: string): boolean {
+  const normEntry = normalizeTitle(rawEntryTitle);
   if (!normEntry) return false;
 
-  const sepMatch = /^(.+?)\s*[:\-–—]\s+.+$/.exec(candidateTitle.trim());
-  if (!sepMatch) return false;
-  return normalizeTitle(sepMatch[1]) === normEntry;
+  const splitParts = rawCandidateTitle.split(/\s*(?::|—|–|\s-\s)\s*/);
+  if (splitParts.length < 2) return false;
+
+  const mainPart = splitParts[0]?.trim() ?? '';
+  if (!mainPart) return false;
+
+  return normalizeTitle(mainPart) === normEntry;
 }
 
-interface ScoredCandidate {
-  doc: StrictBookDoc;
+export interface ScoredBookCandidate {
+  candidate: OpenLibrarySearchCandidate;
   workKey: string;
-  normTitle: string;
   score: number;
+  exactTitle: boolean;
   editionCount: number;
   hasCover: boolean;
 }
 
 /**
- * Pure scoring & acceptance function for Open Library book candidates.
- * Returns null if no candidate meets the strict confidence threshold.
+ * Pure scoring function implementing strict book matching rules:
+ * - Exact normalized title = 60
+ * - Candidate starts with entry title followed by colon or dash subtitle = 40
+ * - Any other partial match = reject immediately
+ * - If author hint exists: normalized last-name overlap = +30; zero overlap = reject immediately
+ * - If year hint exists and |candidateYear - hintYear| > 1: -15
+ * - Tie-break: higher edition_count, then presence of cover_i
+ * - Accept best candidate ONLY if score >= 60 AND, when no author hint exists,
+ *   no other candidate with a different work key shares the exact normalized title.
  */
-export function selectStrictBookCandidate(
-  docs: StrictBookDoc[],
-  input: ResolveBookInput
-): ResolvedBookMatch | null {
-  const entryTitle = input.title.trim();
-  const normEntryTitle = normalizeTitle(entryTitle);
+export function selectBestBookCandidate(
+  candidates: OpenLibrarySearchCandidate[],
+  query: { title: string; author?: string | string[]; releaseYear?: string }
+): ScoredBookCandidate | null {
+  const normEntryTitle = normalizeTitle(query.title);
   if (!normEntryTitle) return null;
 
-  const authorHint = input.author?.trim() ?? '';
-  const hintLastNames = authorHint ? extractAuthorLastNames(authorHint) : new Set<string>();
-  const hasAuthorHint = hintLastNames.size > 0;
-  const yearHint = parseYearHint(input.year);
+  const authorHints = splitAuthorHints(query.author);
+  const yearHintStr = extractMatchYear(query.releaseYear);
+  const yearHint = yearHintStr ? Number(yearHintStr) : null;
 
-  const scored: ScoredCandidate[] = [];
+  const scored: ScoredBookCandidate[] = [];
+  const exactTitleWorkKeys = new Set<string>();
 
-  for (const doc of docs) {
-    const workKey = parseWorkKey(doc.key);
-    const candidateTitle = doc.title?.trim() ?? '';
-    if (!workKey || !candidateTitle) continue;
+  for (const candidate of candidates) {
+    const rawTitle = candidate.title?.trim();
+    const workKey = parseWorkKey(candidate.key);
+    if (!rawTitle || !workKey) continue;
 
-    const normCandidateTitle = normalizeTitle(candidateTitle);
-    let score = 0;
+    const normCandidateTitle = normalizeTitle(rawTitle);
+    const exactTitle = normCandidateTitle === normEntryTitle;
+    const subtitleTitle = !exactTitle && isSubtitleMatch(query.title, rawTitle);
 
-    if (normCandidateTitle === normEntryTitle) {
-      score = 60;
-    } else if (isSubtitleMatch(candidateTitle, entryTitle)) {
-      score = 40;
-    } else {
+    if (!exactTitle && !subtitleTitle) {
       // Any other partial match is rejected immediately
       continue;
     }
 
-    if (hasAuthorHint) {
-      const candidateAuthors = Array.isArray(doc.author_name) ? doc.author_name : [];
-      const candidateLastNames = new Set<string>();
-      for (const a of candidateAuthors) {
-        const last = extractLastName(a);
-        if (last) candidateLastNames.add(last);
-      }
+    let score = exactTitle ? 60 : 40;
 
-      let hasOverlap = false;
-      for (const hintLast of hintLastNames) {
-        if (candidateLastNames.has(hintLast)) {
-          hasOverlap = true;
-          break;
-        }
-      }
-      if (!hasOverlap) {
+    if (authorHints.length > 0) {
+      const candidateAuthors = Array.isArray(candidate.author_name)
+        ? candidate.author_name.map((a) => a.trim()).filter(Boolean)
+        : [];
+      if (!hasAuthorOverlap(authorHints, candidateAuthors)) {
         // Zero author overlap when author hint exists -> reject immediately
         continue;
       }
@@ -181,27 +177,28 @@ export function selectStrictBookCandidate(
 
     if (
       yearHint !== null &&
-      typeof doc.first_publish_year === 'number' &&
-      Number.isFinite(doc.first_publish_year)
+      typeof candidate.first_publish_year === 'number' &&
+      Number.isFinite(candidate.first_publish_year)
     ) {
-      if (Math.abs(doc.first_publish_year - yearHint) > 1) {
+      if (Math.abs(candidate.first_publish_year - yearHint) > 1) {
         score -= 15;
       }
     }
 
-    const editionCount =
-      typeof doc.edition_count === 'number' && Number.isFinite(doc.edition_count)
-        ? Math.max(0, Math.round(doc.edition_count))
-        : 0;
-    const hasCover = typeof doc.cover_i === 'number' && doc.cover_i > 0;
+    if (exactTitle) {
+      exactTitleWorkKeys.add(workKey);
+    }
 
     scored.push({
-      doc,
+      candidate,
       workKey,
-      normTitle: normCandidateTitle,
       score,
-      editionCount,
-      hasCover,
+      exactTitle,
+      editionCount:
+        typeof candidate.edition_count === 'number' && Number.isFinite(candidate.edition_count)
+          ? candidate.edition_count
+          : 0,
+      hasCover: typeof candidate.cover_i === 'number' && candidate.cover_i > 0,
     });
   }
 
@@ -215,74 +212,150 @@ export function selectStrictBookCandidate(
   });
 
   const best = scored[0];
-  if (best.score < 60) return null;
+  if (!best || best.score < 60) return null;
 
-  // Without an author hint, reject if another work key shares the exact normalized title
-  if (!hasAuthorHint) {
-    const ambiguous = scored.some(
-      (item) =>
-        item.workKey !== best.workKey && item.normTitle === best.normTitle
-    );
-    if (ambiguous) return null;
+  // Without an author hint, refuse ambiguous ties where multiple distinct works share the exact title
+  if (authorHints.length === 0 && exactTitleWorkKeys.size > 1) {
+    return null;
   }
 
-  const doc = best.doc;
+  return best;
+}
+
+export interface ResolveBookOptions {
+  title: string;
+  author?: string | string[];
+  releaseYear?: string;
+  bypassCache?: boolean;
+  signal?: AbortSignal;
+}
+
+/**
+ * Strict Open Library resolver used by EVERY automatic book lookup.
+ * Uses field-specific `title=` (and optional `author=`) query parameters — NEVER loose `q=`.
+ * Returns null if no candidate passes confidence and ambiguity checks.
+ */
+export async function resolveBook(
+  options: ResolveBookOptions
+): Promise<ResolvedBookMatch | null> {
+  const cleanTitle = options.title.trim();
+  if (!cleanTitle) return null;
+
+  const authorHints = splitAuthorHints(options.author);
+  const primaryAuthor = authorHints[0] ?? '';
+  const yearHint = extractMatchYear(options.releaseYear) ?? '';
+
+  const cacheKey = `strict:${normalizeTitle(cleanTitle)}::${normalizeAuthorText(primaryAuthor)}::${yearHint}`;
+
+  if (!options.bypassCache) {
+    const cached = await getCachedBookCoverLookup(cacheKey);
+    if (cached) {
+      if (!cached.olWorkKey) return null;
+      return {
+        olWorkKey: cached.olWorkKey,
+        title: cleanTitle,
+        metaTitle: cleanTitle,
+        coverId: cached.coverId,
+        coverEditionKey: cached.coverEditionKey,
+        isbn: cached.isbn,
+        posterUrl: cached.posterUrl,
+        languages: [],
+        editionCount: 0,
+        score: 60,
+        fromCache: true,
+      };
+    }
+  }
+
+  const searchUrl = new URL(CONFIG.OPEN_LIBRARY_SEARCH_URL);
+  searchUrl.searchParams.set('title', cleanTitle);
+  if (primaryAuthor) {
+    searchUrl.searchParams.set('author', primaryAuthor);
+  }
+  searchUrl.searchParams.set('limit', '10');
+  searchUrl.searchParams.set('fields', STRICT_BOOK_SEARCH_FIELDS);
+
+  const response = await fetchWithTimeout(
+    searchUrl.toString(),
+    { signal: options.signal, headers: { Accept: 'application/json' } },
+    CONFIG.REQUEST_TIMEOUT_MS
+  );
+
+  if (!response.ok) {
+    throw new Error(`Open Library HTTP ${response.status}`);
+  }
+
+  const data = (await response.json()) as OpenLibrarySearchPayload;
+  const docs = Array.isArray(data.docs) ? data.docs : [];
+  const best = selectBestBookCandidate(docs, {
+    title: cleanTitle,
+    author: authorHints,
+    releaseYear: options.releaseYear,
+  });
+
+  if (!best) {
+    // Cache negative result so automatic routines do not repeatedly hit Open Library for unresolved titles
+    await setCachedBookCoverLookup({
+      cacheKey,
+      coverId: undefined,
+      coverEditionKey: undefined,
+      isbn: undefined,
+      olWorkKey: undefined,
+      posterUrl: undefined,
+    });
+    return null;
+  }
+
+  const doc = best.candidate;
   const coverId =
     typeof doc.cover_i === 'number' && doc.cover_i > 0 ? Math.round(doc.cover_i) : undefined;
+  const coverEditionKey = parseEditionKey(doc.cover_edition_key);
+  const isbn = sanitizeIsbn(pickFirstIsbn(doc.isbn));
+  const posterUrl = normalizePosterUrl(buildCoverUrl(coverId));
   const authors = Array.isArray(doc.author_name)
     ? doc.author_name.map((a) => a.trim()).filter(Boolean)
     : undefined;
+  const matchedTitle = doc.title?.trim() || cleanTitle;
+
+  await setCachedBookCoverLookup({
+    cacheKey,
+    coverId,
+    coverEditionKey,
+    isbn,
+    olWorkKey: best.workKey,
+    posterUrl,
+  });
+
+  await setCachedBookCoverLookup({
+    cacheKey: `work:${best.workKey.toLowerCase()}`,
+    coverId,
+    coverEditionKey,
+    isbn,
+    olWorkKey: best.workKey,
+    posterUrl,
+  });
 
   return {
     olWorkKey: best.workKey,
-    title: doc.title?.trim() ?? entryTitle,
-    metaTitle: doc.title?.trim() ?? entryTitle,
+    title: matchedTitle,
+    metaTitle: matchedTitle,
     authors: authors && authors.length > 0 ? authors : undefined,
-    firstPublishYear:
-      typeof doc.first_publish_year === 'number' && Number.isFinite(doc.first_publish_year)
-        ? String(Math.round(doc.first_publish_year))
+    creator: authors && authors.length > 0 ? authors.join(', ') : undefined,
+    releaseYear:
+      typeof doc.first_publish_year === 'number' && doc.first_publish_year > 0
+        ? String(doc.first_publish_year)
         : undefined,
     coverId,
-    coverEditionKey: parseEditionKey(doc.cover_edition_key),
-    isbn: pickFirstIsbn(doc.isbn),
-    editionCount: best.editionCount,
-    languages: Array.isArray(doc.language) ? dedupeLanguages(doc.language) : [],
+    coverEditionKey,
+    isbn,
+    posterUrl,
     pageCount:
       typeof doc.number_of_pages_median === 'number' && doc.number_of_pages_median > 0
         ? Math.round(doc.number_of_pages_median)
         : undefined,
+    languages: doc.language ? dedupeLanguages(doc.language) : [],
+    editionCount: best.editionCount,
     score: best.score,
+    fromCache: false,
   };
-}
-
-/**
- * Strictly resolves a book via Open Library field-specific search (`title=` and
- * optional `author=`, NEVER loose `q=`). Returns null whenever no single
- * candidate passes the confidence threshold.
- */
-export async function resolveBook(
-  input: ResolveBookInput,
-  signal?: AbortSignal
-): Promise<ResolvedBookMatch | null> {
-  const cleanTitle = input.title.trim();
-  if (!cleanTitle) return null;
-  const cleanAuthor = input.author?.trim() ?? '';
-
-  const url = new URL(CONFIG.OPEN_LIBRARY_SEARCH_URL);
-  url.searchParams.set('title', cleanTitle);
-  if (cleanAuthor) {
-    url.searchParams.set('author', cleanAuthor);
-  }
-  url.searchParams.set('limit', '10');
-  url.searchParams.set('fields', STRICT_BOOK_SEARCH_FIELDS);
-
-  const response = await fetchWithTimeout(
-    url.toString(),
-    { signal, headers: { Accept: 'application/json' } },
-    CONFIG.REQUEST_TIMEOUT_MS
-  );
-  if (!response.ok) return null;
-
-  const data = (await response.json()) as StrictBookSearchResponse;
-  return selectStrictBookCandidate(data.docs ?? [], input);
 }

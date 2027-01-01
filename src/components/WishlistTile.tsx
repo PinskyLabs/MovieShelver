@@ -6,7 +6,6 @@ import { getPlaceholderPalette } from '../utils/color';
 import { formatShortDate } from '../utils/date';
 import { shouldHideItemArtwork } from '../utils/linkState';
 import { extractMatchYear, isWishlistItemLinked } from '../utils/match';
-import { getWishlistPosterCacheKey } from '../utils/posterCache';
 import { getTypeLabel } from '../utils/summary';
 import { BookCover } from './BookCover';
 import { PosterImage } from './PosterImage';
@@ -84,11 +83,11 @@ export function WishlistTile({
   const recordedLabel = formatShortDate(item.recordedAt);
   const displayYear = extractMatchYear(item.releaseYear);
   const isLinked = isWishlistItemLinked(item);
+  const effectiveHideImage = hideImage || shouldHideItemArtwork(item);
   const hasBookImageCandidate =
     item.type === 'book' &&
     Boolean(item.coverId || item.coverEditionKey || item.isbn || item.posterUrl);
   const hasPosterCandidate = item.type !== 'book' && Boolean(item.posterUrl);
-  const effectiveHideImage = shouldHideItemArtwork(item, hideImage);
   const showLinkedMedia =
     !effectiveHideImage && isLinked && (hasBookImageCandidate || hasPosterCandidate);
 
@@ -293,25 +292,23 @@ export function WishlistTile({
                   coverEditionKey={item.coverEditionKey}
                   isbn={item.isbn}
                   posterUrl={item.posterUrl}
-                  cacheKey={getWishlistPosterCacheKey(item.id)}
                   creator={item.creator}
                   releaseYear={item.releaseYear}
                   isDark={isDark}
                   size="xs"
-                  hideImage={effectiveHideImage}
+                  hideImage={hideImage}
                 />
               ) : (
                 <PosterImage
                   title={item.title}
                   posterUrl={item.posterUrl}
-                  cacheKey={getWishlistPosterCacheKey(item.id)}
                   creator={item.creator}
                   releaseYear={item.releaseYear}
                   type={item.type}
                   isDark={isDark}
                   size="xs"
                   loading="lazy"
-                  hideImage={effectiveHideImage}
+                  hideImage={hideImage}
                 />
               )}
             </div>

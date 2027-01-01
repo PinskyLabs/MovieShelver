@@ -55,6 +55,12 @@ export async function exportBackupFile(payload: BackupPayload): Promise<'shared'
 }
 
 const VALID_TYPES = new Set<EntryType>(['movie', 'tv', 'book']);
+const VALID_LINK_STATES = new Set<LinkState>(['picked', 'manual', 'auto', 'unresolved', 'none']);
+
+function toLinkState(value: unknown): LinkState | undefined {
+  if (typeof value !== 'string') return undefined;
+  return VALID_LINK_STATES.has(value as LinkState) ? (value as LinkState) : undefined;
+}
 
 function isValidEntry(value: unknown): value is Entry {
   if (!value || typeof value !== 'object') return false;
@@ -117,13 +123,6 @@ function normalizeImdbId(value: unknown): string | undefined {
   return undefined;
 }
 
-const VALID_LINK_STATES = new Set<LinkState>(['picked', 'manual', 'auto', 'unresolved', 'none']);
-
-function normalizeLinkState(value: unknown): LinkState | undefined {
-  if (typeof value !== 'string') return undefined;
-  return VALID_LINK_STATES.has(value as LinkState) ? (value as LinkState) : undefined;
-}
-
 function normalizeEntry(raw: Entry): Entry {
   const now = new Date().toISOString();
   const rawSource = String((raw as unknown as Record<string, unknown>).source ?? 'manual');
@@ -171,9 +170,6 @@ function normalizeEntry(raw: Entry): Entry {
     posterUrl: normalizePosterUrl(rawPoster),
     externalId,
     source,
-    linkState: normalizeLinkState(raw.linkState),
-    metaTitle: toNonEmptyString(raw.metaTitle),
-    isSample: raw.isSample === true ? true : undefined,
     releaseYear: toNonEmptyString(raw.releaseYear),
     creator: toNonEmptyString(raw.creator),
     rating: Math.min(5, Math.max(1, Math.round(raw.rating))),
@@ -182,6 +178,9 @@ function normalizeEntry(raw: Entry): Entry {
     consumedAt: raw.consumedAt.slice(0, 10),
     createdAt: typeof raw.createdAt === 'string' ? raw.createdAt : now,
     updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : now,
+    linkState: toLinkState(raw.linkState),
+    metaTitle: toNonEmptyString(raw.metaTitle),
+    isSample: raw.isSample === true ? true : undefined,
     needsRefresh: needsRefresh || undefined,
     watchedLanguage: toNonEmptyString(raw.watchedLanguage),
     runtimeMinutes: toPositiveInt(raw.runtimeMinutes),
@@ -259,10 +258,10 @@ function normalizeWishlistItem(raw: WishlistItem): WishlistItem {
     createdAt: typeof raw.createdAt === 'string' ? raw.createdAt : now,
     updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : now,
     source: source ?? (imdbId ? 'omdb' : olWorkKey ? 'openlibrary' : undefined),
-    linkState: normalizeLinkState(raw.linkState),
+    externalId: externalId ?? (imdbId ? imdbId : olWorkKey ? `ol-${olWorkKey}` : undefined),
+    linkState: toLinkState(raw.linkState),
     metaTitle: toNonEmptyString(raw.metaTitle),
     isSample: raw.isSample === true ? true : undefined,
-    externalId: externalId ?? (imdbId ? imdbId : olWorkKey ? `ol-${olWorkKey}` : undefined),
     posterUrl: normalizePosterUrl(rawPoster),
     releaseYear: toNonEmptyString(raw.releaseYear),
     creator: toNonEmptyString(raw.creator),

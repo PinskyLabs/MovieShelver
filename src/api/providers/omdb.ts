@@ -4,11 +4,6 @@ import type { EntryDetails, EntryType } from '../../types';
 import { dedupeLanguages, formatYearDisplay, normalizePosterUrl } from '../../utils/format';
 import { normalizeTitle } from '../../utils/match';
 import {
-  OMDB_KEY_BANNER_MESSAGE,
-  OMDB_LIMIT_BANNER_MESSAGE,
-  setOmdbStatus,
-} from '../omdbStatus';
-import {
   extractYear,
   fetchWithTimeout,
   ProviderAuthError,
@@ -104,15 +99,16 @@ export function parseQueryAndYearHint(rawInput: string): { query: string; year?:
 function throwIfOmdbErrorMessage(errorText?: string): 'empty' | 'ok' {
   const msg = (errorText ?? '').toLowerCase();
   if (msg.includes('request limit') || msg.includes('limit reached')) {
-    setOmdbStatus('limit');
-    throw new ProviderLimitError(OMDB_LIMIT_BANNER_MESSAGE);
+    throw new ProviderLimitError(
+      'Daily OMDb limit reached, try again tomorrow. You can still save with a custom name.'
+    );
   }
   if (msg.includes('invalid api key') || msg.includes('no api key')) {
-    setOmdbStatus('invalid_key');
-    throw new ProviderAuthError(OMDB_KEY_BANNER_MESSAGE);
+    throw new ProviderAuthError(
+      'OMDb key missing, movie and TV suggestions are unavailable'
+    );
   }
   if (msg.includes('not found') || msg.includes('too many results')) {
-    setOmdbStatus('ok');
     return 'empty';
   }
   throw new Error(errorText || 'OMDb request failed.');
@@ -194,8 +190,9 @@ export async function searchOmdb(
   explicitYear?: string
 ): Promise<NormalizedMediaItem[]> {
   if (!CONFIG.OMDB_API_KEY) {
-    setOmdbStatus('invalid_key');
-    throw new ProviderAuthError(OMDB_KEY_BANNER_MESSAGE);
+    throw new ProviderAuthError(
+      'OMDb key missing, movie and TV suggestions are unavailable'
+    );
   }
 
   const parsed = parseQueryAndYearHint(rawQuery);
@@ -218,8 +215,9 @@ export async function searchOmdb(
   );
 
   if (response.status === 401 || response.status === 403) {
-    setOmdbStatus('invalid_key');
-    throw new ProviderAuthError(OMDB_KEY_BANNER_MESSAGE);
+    throw new ProviderAuthError(
+      'OMDb key missing, movie and TV suggestions are unavailable'
+    );
   }
   if (!response.ok) {
     throw new Error(`OMDb HTTP ${response.status}`);
@@ -230,7 +228,6 @@ export async function searchOmdb(
     const outcome = throwIfOmdbErrorMessage(data.Error);
     if (outcome === 'empty') return [];
   }
-  setOmdbStatus('ok');
 
   return (data.Search ?? []).slice(0, CONFIG.MAX_SUGGESTIONS).map((item) => {
     const rawYear = cleanOmdbValue(item.Year);
@@ -264,10 +261,7 @@ export async function getOmdbDetailsByImdbId(
     if (cached) return cached;
   }
 
-  if (!CONFIG.OMDB_API_KEY) {
-    setOmdbStatus('invalid_key');
-    return null;
-  }
+  if (!CONFIG.OMDB_API_KEY) return null;
 
   const url = new URL(CONFIG.OMDB_BASE_URL);
   url.searchParams.set('apikey', CONFIG.OMDB_API_KEY);
@@ -281,8 +275,9 @@ export async function getOmdbDetailsByImdbId(
   );
 
   if (response.status === 401 || response.status === 403) {
-    setOmdbStatus('invalid_key');
-    throw new ProviderAuthError(OMDB_KEY_BANNER_MESSAGE);
+    throw new ProviderAuthError(
+      'OMDb key missing, movie and TV suggestions are unavailable'
+    );
   }
   if (!response.ok) return null;
 
@@ -291,7 +286,6 @@ export async function getOmdbDetailsByImdbId(
     const outcome = throwIfOmdbErrorMessage(data.Error);
     if (outcome === 'empty') return null;
   }
-  setOmdbStatus('ok');
 
   const details = itemToDetails(mapOmdbDetailToItem(data, imdbId));
   await setCachedOmdbDetails(imdbId, details);
@@ -299,29 +293,28 @@ export async function getOmdbDetailsByImdbId(
 }
 
 function isStrictOmdbMatch(
+  type: Extract<EntryType, 'movie' | 'tv'>,
+  entryTitle: string,
+  entryYear: string | undefined,
   candidateTitle: string | undefined,
-  candidateYearRaw: string | undefined,
-  expectedTitle: string,
-  expectedYear: string | undefined,
-  type: Extract<EntryType, 'movie' | 'tv'>
+  candidateYearRaw: string | undefined
 ): boolean {
-  const normExpected = normalizeTitle(expectedTitle);
-  const normCandidate = normalizeTitle(candidateTitle ?? '');
-  if (!normExpected || !normCandidate || normExpected !== normCandidate) {
-    return false;
-  }
+  if (!candidateTitle) return false;
+  const normEntry = normalizeTitle(entryTitle);
+  const normCandidate = normalizeTitle(candidateTitle);
+  if (!normEntry || normCandidate !== normEntry) return false;
 
-  if (expectedYear) {
-    const candidateYearStr = extractYear(candidateYearRaw);
-    if (!candidateYearStr) return false;
-    const expectedNum = Number(expectedYear);
-    const candidateNum = Number(candidateYearStr);
-    if (!Number.isFinite(expectedNum) || !Number.isFinite(candidateNum)) return false;
+  const targetYearStr = extractYear(entryYear);
+  const candYearStr = extractYear(candidateYearRaw);
 
+  if (targetYearStr) {
+    if (!candYearStr) return false;
+    const targetYear = Number(targetYearStr);
+    const candYear = Number(candYearStr);
     if (type === 'tv') {
-      return Math.abs(candidateNum - expectedNum) <= 1;
+      return Math.abs(candYear - targetYear) <= 1;
     }
-    return candidateNum === expectedNum;
+    return candYear === targetYear;
   }
 
   return true;
@@ -329,8 +322,8 @@ function isStrictOmdbMatch(
 
 /**
  * Strictly looks up a movie or TV series on OMDb by title + optional release year.
- * Accepts a result ONLY when normalizedTitle matches AND year matches (for TV series,
- * start year within 1 year). Returns null instead of guessing when ambiguous or unverified.
+ * Accepts a result ONLY when normalizedTitle equals the entry's title AND year matches
+ * (for TV series, start year within 1 year). Never falls back to an unverified results[0].
  */
 export async function lookupOmdbByTitle(
   type: Extract<EntryType, 'movie' | 'tv'>,
@@ -361,8 +354,9 @@ export async function lookupOmdbByTitle(
       CONFIG.REQUEST_TIMEOUT_MS
     );
     if (res.status === 401 || res.status === 403) {
-      setOmdbStatus('invalid_key');
-      throw new ProviderAuthError(OMDB_KEY_BANNER_MESSAGE);
+      throw new ProviderAuthError(
+        'OMDb key missing, movie and TV suggestions are unavailable'
+      );
     }
     if (!res.ok) return null;
 
@@ -371,14 +365,12 @@ export async function lookupOmdbByTitle(
       const outcome = throwIfOmdbErrorMessage(data.Error);
       if (outcome === 'empty') return null;
     }
-    setOmdbStatus('ok');
 
-    const mapped = mapOmdbDetailToItem(data);
-    if (!isStrictOmdbMatch(mapped.title, mapped.releaseYear, cleanTitle, yearOnly, type)) {
+    if (!isStrictOmdbMatch(type, cleanTitle, yearOnly, data.Title, data.Year)) {
       return null;
     }
 
-    const details = itemToDetails(mapped);
+    const details = itemToDetails(mapOmdbDetailToItem(data));
     if (details.imdbId) {
       await setCachedOmdbDetails(details.imdbId, details);
     }
@@ -388,27 +380,27 @@ export async function lookupOmdbByTitle(
   if (yearOnly) {
     const exact = await tryDirect(true);
     if (exact) return exact;
-  } else {
-    const direct = await tryDirect(false);
-    if (direct) return direct;
   }
 
-  // Fallback to search endpoint with strict title + year check (never take results[0] blindly)
+  // Only try direct title lookup without year when we have no year hint,
+  // or when we still verify the returned year strictly (e.g. TV start year ±1).
+  const direct = await tryDirect(false);
+  if (direct) return direct;
+
+  // Fall back to search endpoint with strict normalized title + year matching
   const results = await searchOmdb(cleanTitle, type, signal, yearOnly);
   if (results.length === 0) return null;
 
-  const matching = results.filter((item) =>
-    isStrictOmdbMatch(item.title, item.releaseYear, cleanTitle, yearOnly, type)
+  const strictMatches = results.filter((item) =>
+    isStrictOmdbMatch(type, cleanTitle, yearOnly, item.title, item.releaseYear)
   );
-  if (matching.length === 0) return null;
 
-  // If no year hint was given and multiple distinct imdbIds share the exact title, reject as ambiguous
-  const distinctIds = new Set(matching.map((item) => item.imdbId).filter(Boolean));
-  if (!yearOnly && distinctIds.size > 1) {
-    return null;
-  }
+  // Refuse ambiguous matches when there is no year hint and multiple distinct IDs share the exact title
+  const uniqueImdbIds = new Set(strictMatches.map((m) => m.imdbId).filter(Boolean));
+  if (strictMatches.length === 0) return null;
+  if (!yearOnly && uniqueImdbIds.size > 1) return null;
 
-  const chosen = matching[0];
-  if (!chosen?.imdbId) return null;
-  return getOmdbDetailsByImdbId(chosen.imdbId, signal);
+  const match = strictMatches[0];
+  if (!match?.imdbId) return null;
+  return getOmdbDetailsByImdbId(match.imdbId, signal);
 }

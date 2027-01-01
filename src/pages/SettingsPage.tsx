@@ -14,7 +14,6 @@ import {
   Loader2,
   RotateCcw,
   ScanSearch,
-  ShieldCheck,
   Trash2,
   Upload,
   XCircle,
@@ -28,7 +27,7 @@ import type {
   ThemeMode,
 } from '../types';
 import { formatDisplayDate } from '../utils/date';
-import type { LinkRecheckProgress, LinkRecheckResult } from '../utils/linkState';
+import type { RecheckProgress, RecheckSummary } from '../utils/linkState';
 import { Chips, type ChipOption } from '../components/Chips';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import type { FeedbackMode } from '../components/FeedbackSheet';
@@ -86,9 +85,9 @@ interface SettingsPageProps {
   onLoadSampleData: () => Promise<void>;
   onFixMissingPosters: (onProgress: (progress: PosterFixProgress) => void) => Promise<void>;
   onRecheckLinkedDetails: (
-    onProgress: (progress: LinkRecheckProgress) => void
-  ) => Promise<LinkRecheckResult>;
-  onOpenPosterCheck: () => void;
+    onProgress: (progress: RecheckProgress) => void
+  ) => Promise<RecheckSummary>;
+  lastRecheckSummary?: string | null;
   onDeleteAll: () => Promise<void>;
   onBack: () => void;
   onOpenFeedback: (mode: FeedbackMode) => void;
@@ -113,7 +112,7 @@ export function SettingsPage({
   onLoadSampleData,
   onFixMissingPosters,
   onRecheckLinkedDetails,
-  onOpenPosterCheck,
+  lastRecheckSummary = null,
   onDeleteAll,
   onBack,
   onOpenFeedback,
@@ -124,13 +123,13 @@ export function SettingsPage({
   const closingRef = useRef(false);
   const [closing, setClosing] = useState(false);
   const [busyAction, setBusyAction] = useState<
-    'export' | 'import' | 'sample' | 'delete' | 'test' | 'fixPosters' | 'recheckLinks' | null
+    'export' | 'import' | 'sample' | 'delete' | 'test' | 'fixPosters' | 'recheck' | null
   >(null);
   const [deleteStep, setDeleteStep] = useState<0 | 1 | 2>(0);
   const [connectionResults, setConnectionResults] = useState<ConnectionCheckItem[] | null>(null);
   const [posterProgress, setPosterProgress] = useState<PosterFixProgress | null>(null);
-  const [recheckProgress, setRecheckProgress] = useState<LinkRecheckProgress | null>(null);
-  const [lastRecheckSummary, setLastRecheckSummary] = useState<string | null>(null);
+  const [recheckProgress, setRecheckProgress] = useState<RecheckProgress | null>(null);
+  const [recheckSummary, setRecheckSummary] = useState<string | null>(null);
 
   const platformLabel = Capacitor.isNativePlatform() ? 'Android' : 'Web';
   const omdbKeyLabel = CONFIG.OMDB_API_KEY ? 'detected' : 'missing';
@@ -226,13 +225,13 @@ export function SettingsPage({
     }
   };
 
-  const handleRecheckLinks = async () => {
-    setBusyAction('recheckLinks');
-    setLastRecheckSummary(null);
+  const handleRecheckDetails = async () => {
+    setBusyAction('recheck');
     setRecheckProgress({ done: 0, total: 0 });
+    setRecheckSummary(null);
     try {
-      const result = await onRecheckLinkedDetails((progress) => setRecheckProgress(progress));
-      setLastRecheckSummary(result.summary);
+      const summary = await onRecheckLinkedDetails((progress) => setRecheckProgress(progress));
+      setRecheckSummary(summary.summaryText);
     } finally {
       setBusyAction(null);
       setRecheckProgress(null);
@@ -600,59 +599,35 @@ export function SettingsPage({
               )}
             </div>
 
-            {/* Poster check */}
-            <button
-              type="button"
-              disabled={busyAction !== null}
-              onClick={onOpenPosterCheck}
-              className="flex min-h-[56px] w-full items-center gap-3.5 px-4 py-3 text-left transition-colors hover:bg-surface-muted/55 active:bg-surface-muted disabled:opacity-45 dark:hover:bg-surface-muted-dark/55"
-            >
-              <ScanSearch
-                className="h-[18px] w-[18px] shrink-0 text-accent dark:text-accent-dark"
-                aria-hidden="true"
-              />
-              <div className="min-w-0 flex-1">
-                <p className="text-[15px] font-medium text-ink dark:text-ink-dark">
-                  Poster check
-                </p>
-                <p className="text-[12px] text-ink-muted dark:text-ink-muted-dark">
-                  Inspect cached posters, spot broken links, and retry failed ones
-                </p>
-              </div>
-              <ChevronRight
-                className="h-4 w-4 shrink-0 text-ink-muted/70 dark:text-ink-muted-dark/60"
-                aria-hidden="true"
-              />
-            </button>
-
             {/* Re-check linked details */}
             <div className="flex flex-col">
               <button
                 type="button"
                 disabled={busyAction !== null}
-                onClick={() => void handleRecheckLinks()}
+                onClick={() => void handleRecheckDetails()}
                 className="flex min-h-[56px] w-full items-center gap-3.5 px-4 py-3 text-left transition-colors hover:bg-surface-muted/55 active:bg-surface-muted disabled:opacity-45 dark:hover:bg-surface-muted-dark/55"
               >
-                {busyAction === 'recheckLinks' ? (
+                {busyAction === 'recheck' ? (
                   <Loader2
                     className="h-[18px] w-[18px] shrink-0 animate-spin text-accent dark:text-accent-dark"
                     aria-hidden="true"
                   />
                 ) : (
-                  <ShieldCheck
+                  <ScanSearch
                     className="h-[18px] w-[18px] shrink-0 text-accent dark:text-accent-dark"
                     aria-hidden="true"
                   />
                 )}
                 <div className="min-w-0 flex-1">
                   <p className="text-[15px] font-medium text-ink dark:text-ink-dark">
-                    {busyAction === 'recheckLinks'
+                    {busyAction === 'recheck'
                       ? 'Re-checking linked details…'
                       : 'Re-check linked details'}
                   </p>
                   <p className="text-[12px] text-ink-muted dark:text-ink-muted-dark">
-                    {lastRecheckSummary ??
-                      'Verify automatically matched entries and clear wrong metadata'}
+                    {recheckSummary ??
+                      lastRecheckSummary ??
+                      'Verify automatic matches and clear wrong metadata'}
                   </p>
                 </div>
               </button>
@@ -663,7 +638,7 @@ export function SettingsPage({
                     <span className="min-w-0 truncate">
                       {recheckProgress.currentTitle
                         ? `Checking ${recheckProgress.currentTitle}`
-                        : 'Checking linked details'}
+                        : 'Checking entries'}
                     </span>
                     <span className="shrink-0">
                       {recheckProgress.done} / {recheckProgress.total}

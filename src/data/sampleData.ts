@@ -242,7 +242,7 @@ const SAMPLE_SPECS: SampleSpec[] = [
     watchedLanguage: 'English',
     languages: ['English'],
     pageCount: 272,
-    description: 'A man lives alone in an endless house of marble halls, thousands of towering statues, and shifting indoor tides. Keeping careful journals of his days, he slowly begins to question what he remembers.',
+    description: 'A man lives alone in an endless house of marble statues and rising tides, keeping careful journals of the halls and slowly starting to question what he remembers.',
     publisher: 'Bloomsbury Publishing',
     isbn: '9781635575637',
     subjects: ['Fantasy', 'Mystery', 'Fiction', 'Labyrinths', 'Memory'],
@@ -1002,64 +1002,32 @@ const SAMPLE_SPECS: SampleSpec[] = [
   },
 ];
 
-function buildSampleMetadataFromSpec(spec: SampleSpec): Partial<Entry> {
-  return {
-    type: spec.type,
-    title: spec.title,
-    posterUrl: undefined,
-    externalId: '',
-    source: 'manual',
-    linkState: 'none',
-    metaTitle: undefined,
-    isSample: true,
-    needsRefresh: undefined,
-    releaseYear: spec.releaseYear,
-    creator: spec.creator,
-    languages: spec.languages,
-    runtimeMinutes: spec.runtimeMinutes,
-    totalSeasons: spec.totalSeasons,
-    imdbId: undefined,
-    plot: spec.plot,
-    director: spec.director,
-    writers: spec.writers,
-    actors: spec.actors,
-    genres: spec.genres,
-    imdbRating: spec.imdbRating,
-    imdbVotes: spec.imdbVotes,
-    pageCount: spec.pageCount,
-    description: spec.description,
-    publisher: spec.publisher,
-    isbn: spec.isbn,
-    coverId: undefined,
-    coverEditionKey: undefined,
-    subjects: spec.subjects,
-    olRating: spec.olRating,
-    olRatingCount: spec.olRatingCount,
-    authors: spec.authors,
-    olWorkKey: undefined,
-  };
-}
-
-export function getSampleEntryMetadata(id: string): Partial<Entry> | null {
-  const spec = SAMPLE_SPECS.find((s) => `sample-${s.idSuffix}` === id);
-  return spec ? buildSampleMetadataFromSpec(spec) : null;
-}
-
 export function buildSampleEntries(currentYear: number): Entry[] {
   return SAMPLE_SPECS.map((spec, index) => {
     const year = currentYear + spec.yearOffset;
     const consumedAt = `${year}-${spec.monthDay}`;
     const isoTime = `${consumedAt}T${String(10 + (index % 10)).padStart(2, '0')}:30:00.000Z`;
+    const source: Entry['source'] =
+      spec.type === 'book'
+        ? spec.olWorkKey
+          ? 'openlibrary'
+          : 'manual'
+        : spec.imdbId
+          ? 'omdb'
+          : 'manual';
+    const externalId =
+      spec.type === 'book'
+        ? spec.olWorkKey
+          ? `ol-${spec.olWorkKey}`
+          : ''
+        : spec.imdbId ?? '';
     return {
       id: `sample-${spec.idSuffix}`,
       type: spec.type,
       title: spec.title,
       posterUrl: undefined,
-      externalId: '',
-      source: 'manual',
-      linkState: 'none',
-      metaTitle: undefined,
-      isSample: true,
+      externalId,
+      source,
       releaseYear: spec.releaseYear,
       creator: spec.creator,
       rating: spec.rating,
@@ -1068,12 +1036,15 @@ export function buildSampleEntries(currentYear: number): Entry[] {
       consumedAt,
       createdAt: isoTime,
       updatedAt: isoTime,
+      linkState: 'none',
+      metaTitle: spec.title,
+      isSample: true,
       watchedLanguage: spec.watchedLanguage,
       languages: spec.languages,
       runtimeMinutes: spec.runtimeMinutes,
       totalSeasons: spec.totalSeasons,
       watchedSeasons: spec.watchedSeasons,
-      imdbId: undefined,
+      imdbId: spec.imdbId,
       plot: spec.plot,
       director: spec.director,
       writers: spec.writers,
@@ -1085,13 +1056,11 @@ export function buildSampleEntries(currentYear: number): Entry[] {
       description: spec.description,
       publisher: spec.publisher,
       isbn: spec.isbn,
-      coverId: undefined,
-      coverEditionKey: undefined,
       subjects: spec.subjects,
       olRating: spec.olRating,
       olRatingCount: spec.olRatingCount,
       authors: spec.authors,
-      olWorkKey: undefined,
+      olWorkKey: spec.olWorkKey,
     };
   });
 }
@@ -1215,14 +1184,6 @@ const SAMPLE_WISHLIST_SPECS: Array<
     title: 'One Hundred Years of Solitude',
     priority: 'someday',
     source: 'manual',
-    releaseYear: '1967',
-    creator: 'Gabriel García Márquez',
-    authors: ['Gabriel García Márquez'],
-    pageCount: 417,
-    languages: ['Spanish', 'English'],
-    description:
-      'The multi-generational story of the Buendía family, whose patriarch founds the remote town of Macondo where memory, solitude, and magic weave together over a century.',
-    subjects: ['Magical realism', 'Family saga', 'Colombia', 'Literary fiction'],
   },
   {
     idSuffix: 'w7',
@@ -1247,51 +1208,6 @@ const SAMPLE_WISHLIST_SPECS: Array<
   },
 ];
 
-function buildSampleWishlistMetadataFromSpec(
-  spec: (typeof SAMPLE_WISHLIST_SPECS)[number]
-): Partial<WishlistItem> {
-  return {
-    type: spec.type,
-    title: spec.title,
-    source: 'manual',
-    linkState: 'none',
-    metaTitle: undefined,
-    isSample: true,
-    externalId: undefined,
-    posterUrl: undefined,
-    imdbId: undefined,
-    olWorkKey: undefined,
-    coverId: undefined,
-    coverEditionKey: undefined,
-    releaseYear: spec.releaseYear,
-    creator: spec.creator,
-    runtimeMinutes: spec.runtimeMinutes,
-    totalSeasons: spec.totalSeasons,
-    totalEpisodes: spec.totalEpisodes,
-    pageCount: spec.pageCount,
-    languages: spec.languages,
-    plot: spec.plot,
-    director: spec.director,
-    writers: spec.writers,
-    actors: spec.actors,
-    genres: spec.genres,
-    imdbRating: spec.imdbRating,
-    imdbVotes: spec.imdbVotes,
-    description: spec.description,
-    publisher: spec.publisher,
-    isbn: spec.isbn,
-    subjects: spec.subjects,
-    olRating: spec.olRating,
-    olRatingCount: spec.olRatingCount,
-    authors: spec.authors,
-  };
-}
-
-export function getSampleWishlistMetadata(id: string): Partial<WishlistItem> | null {
-  const spec = SAMPLE_WISHLIST_SPECS.find((s) => `sample-wish-${s.idSuffix}` === id);
-  return spec ? buildSampleWishlistMetadataFromSpec(spec) : null;
-}
-
 export function buildSampleWishlistItems(todayISO: string): WishlistItem[] {
   const baseDate = parseISODate(todayISO);
   return SAMPLE_WISHLIST_SPECS.map((spec, index) => {
@@ -1299,13 +1215,13 @@ export function buildSampleWishlistItems(todayISO: string): WishlistItem[] {
     itemDate.setDate(itemDate.getDate() - spec.daysAgo);
     const recordedAt = toLocalISODate(itemDate);
     const timestamp = `${recordedAt}T${String(9 + index).padStart(2, '0')}:15:00.000Z`;
-    const meta = buildSampleWishlistMetadataFromSpec(spec);
+    const { idSuffix, daysAgo: _daysAgo, ...fields } = spec;
     return {
-      ...meta,
-      id: `sample-wish-${spec.idSuffix}`,
-      type: spec.type,
-      title: spec.title,
-      priority: spec.priority,
+      ...fields,
+      id: `sample-wish-${idSuffix}`,
+      linkState: 'none',
+      metaTitle: fields.title,
+      isSample: true,
       recordedAt,
       createdAt: timestamp,
       updatedAt: timestamp,

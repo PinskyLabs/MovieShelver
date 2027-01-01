@@ -4,8 +4,8 @@ import { registerSW } from 'virtual:pwa-register';
 import App from './App.tsx';
 import './index.css';
 
-// Register PWA service worker for offline caching in production builds
-if (import.meta.env.PROD && typeof window !== 'undefined') {
+// Register PWA service worker for offline caching
+if (typeof window !== 'undefined') {
   registerSW({
     immediate: true,
     onRegisteredSW() {

@@ -19,7 +19,6 @@ import {
   exportAllData,
   getCachedBookDetails,
   getCachedOmdbDetails,
-  getPosterCacheRecord,
   importBackupData,
   saveEntry,
   saveEntryAndRemoveWishlistItems,
@@ -40,24 +39,12 @@ import type {
   EntryDetails,
   EntryType,
   SortOption,
-  Suggestion,
   TabKey,
   WishlistItem,
 } from './types';
 import { exportBackupFile, parseBackupFile } from './utils/backup';
 import { getEntryYear } from './utils/date';
 import { isLegacyBlockedPosterUrl } from './utils/format';
-import {
-  buildEntryPatchFromSuggestion,
-  buildUnlinkedEntryPatch,
-  buildUnlinkedWishlistPatch,
-  buildWishlistPatchFromSuggestion,
-  isSampleItem,
-  isTrustedLink,
-  recheckLinkedDetails,
-  type LinkRecheckProgress,
-  type LinkRecheckResult,
-} from './utils/linkState';
 import {
   buildEntryMatchIndex,
   findMatchesInIndex,
@@ -67,11 +54,17 @@ import {
   mergeWatchedSeasons,
 } from './utils/match';
 import {
-  cacheItemPoster,
-  getEntryPosterCacheKey,
-  getItemPosterCandidates,
-  getWishlistPosterCacheKey,
-} from './utils/posterCache';
+  buildManualLinkEntryPatch,
+  buildManualLinkWishlistPatch,
+  buildUnlinkedEntryPatch,
+  buildUnlinkedWishlistPatch,
+  isSampleItem,
+  isTrustedLink,
+  isUnresolvedItem,
+  recheckLinkedDetails,
+  type RecheckProgress,
+  type RecheckSummary,
+} from './utils/linkState';
 import { getTypeLabel } from './utils/summary';
 import { AlreadyOnShelfDialog } from './components/AlreadyOnShelfDialog';
 import { BottomNav } from './components/BottomNav';
@@ -83,7 +76,6 @@ import { MediaDetailPage } from './components/MediaDetailPage';
 import { Toast, type ToastState } from './components/Toast';
 import { WishlistDetailView } from './components/WishlistDetailView';
 import { WishlistFormPage } from './components/WishlistFormPage';
-import { PosterCheckPage } from './pages/PosterCheckPage';
 import { RecordPage, type DuplicateFormChanges } from './pages/RecordPage';
 import { SettingsPage, type PosterFixProgress } from './pages/SettingsPage';
 import { ShareCardPage } from './pages/ShareCardPage';
@@ -102,7 +94,9 @@ function buildEntryPatchFromDetails(entry: Entry, details: EntryDetails): Partia
   if (details.posterUrl) patch.posterUrl = details.posterUrl;
   if (details.releaseYear) patch.releaseYear = details.releaseYear;
   if (details.creator && !entry.creator) patch.creator = details.creator;
-  if (details.metaTitle ?? details.title) patch.metaTitle = details.metaTitle ?? details.title;
+  if (details.metaTitle ?? details.title) {
+    patch.metaTitle = details.metaTitle ?? details.title;
+  }
   if (details.languages && details.languages.length > 0) {
     patch.languages = details.languages;
     if (!entry.watchedLanguage) patch.watchedLanguage = details.languages[0];
@@ -156,7 +150,9 @@ function buildWishlistPatchFromDetails(
   if (details.posterUrl) patch.posterUrl = details.posterUrl;
   if (details.releaseYear) patch.releaseYear = details.releaseYear;
   if (details.creator && !item.creator) patch.creator = details.creator;
-  if (details.metaTitle ?? details.title) patch.metaTitle = details.metaTitle ?? details.title;
+  if (details.metaTitle ?? details.title) {
+    patch.metaTitle = details.metaTitle ?? details.title;
+  }
   if (details.languages && details.languages.length > 0) patch.languages = details.languages;
 
   if (item.type === 'book') {
@@ -212,8 +208,6 @@ export default function App() {
 
   const [activeTab, setActiveTab] = useState<TabKey>('current');
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [posterCheckOpen, setPosterCheckOpen] = useState(false);
-  const [cacheFillTrigger, setCacheFillTrigger] = useState(0);
   const [feedbackMode, setFeedbackMode] = useState<FeedbackMode | null>(null);
   const [searchQueries, setSearchQueries] = useState<Record<TabKey, string>>({
     timeline: '',
@@ -249,6 +243,7 @@ export default function App() {
     | { kind: 'wishlist'; item: WishlistItem }
     | null
   >(null);
+  const [lastRecheckSummary, setLastRecheckSummary] = useState<string | null>(null);
 
   // Toast state
   const [toastState, setToastState] = useState<ToastState | null>(null);
@@ -258,7 +253,6 @@ export default function App() {
   const wishlistDetailCloseGuardRef = useRef<() => void>(() => setWishlistDetailId(null));
   const mediaDetailCloseGuardRef = useRef<() => void>(() => setDetailEntryId(null));
   const settingsCloseGuardRef = useRef<() => void>(() => setSettingsOpen(false));
-  const posterCheckCloseGuardRef = useRef<() => void>(() => setPosterCheckOpen(false));
   const shareCardCloseGuardRef = useRef<() => void>(() => setShareCardEntryId(null));
   const searchClearRefs = useRef<Record<TabKey, () => void>>({
     timeline: () => {},
@@ -268,8 +262,7 @@ export default function App() {
   const bgAttemptedRef = useRef<Set<string>>(new Set());
   const metaBackfillAttemptedRef = useRef<Set<string>>(new Set());
   const wishlistBackfillAttemptedRef = useRef<Set<string>>(new Set());
-  const posterCacheAttemptedRef = useRef<Set<string>>(new Set());
-  const linkRepairStartedRef = useRef(false);
+  const silentRecheckStartedRef = useRef(false);
 
   // Hide Capacitor splash screen once React has mounted
   useEffect(() => {
@@ -278,14 +271,10 @@ export default function App() {
     }
   }, []);
 
-  // Reactive IndexedDB queries (undefined while initial load is in flight)
-  const rawEntries = useLiveQuery(() => db.entries.toArray());
-  const entries = useMemo(() => rawEntries ?? ([] as Entry[]), [rawEntries]);
-  const entriesLoaded = rawEntries !== undefined;
+  // Reactive IndexedDB queries
+  const entries = useLiveQuery(() => db.entries.toArray(), [], [] as Entry[]);
   const yearNotes = useLiveQuery(() => db.yearNotes.toArray(), [], []);
-  const rawWishlistItems = useLiveQuery(() => db.wishlist.toArray());
-  const wishlistItems = useMemo(() => rawWishlistItems ?? ([] as WishlistItem[]), [rawWishlistItems]);
-  const wishlistLoaded = rawWishlistItems !== undefined;
+  const wishlistItems = useLiveQuery(() => db.wishlist.toArray(), [], [] as WishlistItem[]);
   const wishlistCount = useLiveQuery(() => db.wishlist.count());
 
   const showToastObj = useCallback((next: ToastState) => {
@@ -323,50 +312,54 @@ export default function App() {
     };
   }, []);
 
-  // One-time silent startup repair to verify sample entries and legacy auto-linked metadata
+  // Run one-time silent link re-check after update (gated by localStorage flag)
   useEffect(() => {
-    if (!entriesLoaded || !wishlistLoaded) return;
-    if (linkRepairStartedRef.current) return;
+    if (silentRecheckStartedRef.current) return;
+    if (typeof navigator !== 'undefined' && !navigator.onLine) return;
     try {
-      if (localStorage.getItem(CONFIG.LINK_REPAIR_VERSION_KEY)) return;
+      if (window.localStorage.getItem(CONFIG.LINK_RECHECK_DONE_STORAGE_KEY)) return;
     } catch {
       return;
     }
+    if (entries.length === 0 && wishlistItems.length === 0) return;
 
-    linkRepairStartedRef.current = true;
-    let cancelled = false;
-    void recheckLinkedDetails({ isCancelled: () => cancelled })
-      .then(() => {
-        if (cancelled) return;
+    silentRecheckStartedRef.current = true;
+    const controller = new AbortController();
+
+    void recheckLinkedDetails({ signal: controller.signal })
+      .then((summary) => {
+        if (controller.signal.aborted) return;
+        setLastRecheckSummary(summary.summaryText);
         try {
-          localStorage.setItem(CONFIG.LINK_REPAIR_VERSION_KEY, 'done');
+          window.localStorage.setItem(CONFIG.LINK_RECHECK_DONE_STORAGE_KEY, '1');
         } catch {
           // Ignore storage quota errors
         }
       })
       .catch(() => {
-        // Leave flag unset so next startup can retry
+        silentRecheckStartedRef.current = false;
       });
 
     return () => {
-      cancelled = true;
+      controller.abort();
     };
-  }, [entriesLoaded, wishlistLoaded]);
+  }, [entries.length, wishlistItems.length, isOnline]);
 
-  // Quietly resolve migrated entries marked needsRefresh or with legacy blocked poster URLs
+  // Quietly resolve migrated entries marked needsRefresh or with legacy blocked poster URLs.
+  // Never touches sample items, unresolved items, or trusted ('picked' / 'manual') links.
   useEffect(() => {
     if (!CONFIG.OMDB_API_KEY) return;
     if (typeof navigator !== 'undefined' && !navigator.onLine) return;
 
-    const pending = entries.filter((entry) => {
-      if (entry.type === 'book') return false;
-      if (isSampleItem(entry) || entry.linkState === 'unresolved') return false;
-      if (isTrustedLink(entry) && !entry.imdbId) return false;
-      return (
+    const pending = entries.filter(
+      (entry) =>
+        entry.type !== 'book' &&
+        !isSampleItem(entry) &&
+        !isUnresolvedItem(entry) &&
+        !isTrustedLink(entry) &&
         !bgAttemptedRef.current.has(entry.id) &&
         (entry.needsRefresh === true || isLegacyBlockedPosterUrl(entry.posterUrl))
-      );
-    });
+    );
     if (pending.length === 0) return;
 
     for (const item of pending) {
@@ -381,7 +374,6 @@ export default function App() {
       while (!cancelled && queue.length > 0) {
         const target = queue.shift();
         if (!target) break;
-        const hadExactId = Boolean(target.imdbId);
         try {
           const details = await fetchEntryDetails(
             target.type,
@@ -395,18 +387,17 @@ export default function App() {
           if (details) {
             const patch = buildEntryPatchFromDetails(target, details);
             patch.needsRefresh = undefined;
-            if (!hadExactId && !isTrustedLink(target)) {
+            if (!isTrustedLink(target)) {
               patch.linkState = 'auto';
             }
             await updateEntryFields(target.id, patch);
-            void cacheItemPoster({ ...target, ...patch }, 'entry', { imageVisibility });
+          } else if (!target.imdbId?.trim()) {
+            await updateEntryFields(target.id, {
+              needsRefresh: undefined,
+              linkState: 'unresolved',
+            });
           } else {
-            // Never clear posterUrl or unlink entries that have an imdbId
-            const patch: Partial<Entry> = { needsRefresh: undefined };
-            if (!hadExactId && !isTrustedLink(target)) {
-              patch.linkState = 'unresolved';
-            }
-            await updateEntryFields(target.id, patch);
+            await updateEntryFields(target.id, { needsRefresh: undefined });
           }
         } catch {
           // Silently skip; user can still refresh manually later
@@ -425,11 +416,12 @@ export default function App() {
 
   // Quietly backfill missing movie runtimeMinutes (via cached OMDb) and book pageCount
   // (via Open Library) at most 1 request per second, skipping entries that failed this session.
+  // Only ever runs by exact imdbId / olWorkKey — never searches by title.
   useEffect(() => {
     if (typeof navigator !== 'undefined' && !navigator.onLine) return;
 
     const pending = entries.filter((entry) => {
-      if (isSampleItem(entry) || entry.linkState === 'unresolved') return false;
+      if (isSampleItem(entry) || isUnresolvedItem(entry)) return false;
       if (metaBackfillAttemptedRef.current.has(entry.id)) return false;
       if (entry.type === 'movie') {
         return (
@@ -522,7 +514,7 @@ export default function App() {
     if (typeof navigator !== 'undefined' && !navigator.onLine) return;
 
     const pending = wishlistItems.filter((item) => {
-      if (isSampleItem(item) || item.linkState === 'unresolved') return false;
+      if (isSampleItem(item) || isUnresolvedItem(item)) return false;
       if (!isWishlistItemLinked(item)) return false;
       if (wishlistBackfillAttemptedRef.current.has(item.id)) return false;
       if (item.type === 'book') {
@@ -613,75 +605,6 @@ export default function App() {
     };
   }, [activeTab, wishlistItems, isOnline]);
 
-  // Quietly fill the local IndexedDB posterCache in the background (1 req/sec).
-  // Skips already-cached items, sample/unresolved items, and types hidden in Settings.
-  useEffect(() => {
-    if (!entriesLoaded || !wishlistLoaded) return;
-    if (typeof navigator !== 'undefined' && !navigator.onLine) return;
-
-    const targets: Array<{ item: Entry | WishlistItem; kind: 'entry' | 'wishlist'; key: string }> =
-      [];
-
-    for (const entry of entries) {
-      if (isSampleItem(entry) || entry.linkState === 'unresolved') continue;
-      if (!imageVisibility[entry.type]) continue;
-      if (getItemPosterCandidates(entry).length === 0) continue;
-      const key = getEntryPosterCacheKey(entry.id);
-      if (posterCacheAttemptedRef.current.has(key)) continue;
-      targets.push({ item: entry, kind: 'entry', key });
-    }
-
-    for (const item of wishlistItems) {
-      if (isSampleItem(item) || item.linkState === 'unresolved') continue;
-      if (!imageVisibility[item.type]) continue;
-      if (getItemPosterCandidates(item).length === 0) continue;
-      const key = getWishlistPosterCacheKey(item.id);
-      if (posterCacheAttemptedRef.current.has(key)) continue;
-      targets.push({ item, kind: 'wishlist', key });
-    }
-
-    if (targets.length === 0) return;
-
-    let cancelled = false;
-
-    const runPosterCacheFill = async () => {
-      let lastNetworkAt = 0;
-
-      for (const target of targets) {
-        if (cancelled) break;
-        if (typeof navigator !== 'undefined' && !navigator.onLine) break;
-        if (!imageVisibility[target.item.type]) continue;
-
-        const candidates = getItemPosterCandidates(target.item);
-        if (candidates.length === 0) continue;
-
-        // Skip entries already cached in posterCache with a valid matching sourceUrl
-        const existing = await getPosterCacheRecord(target.key);
-        if (cancelled) break;
-        if (existing?.blob && existing.blob.size > 0 && candidates.includes(existing.sourceUrl)) {
-          posterCacheAttemptedRef.current.add(target.key);
-          continue;
-        }
-
-        const elapsed = Date.now() - lastNetworkAt;
-        if (lastNetworkAt > 0 && elapsed < 1000) {
-          await new Promise((resolve) => window.setTimeout(resolve, 1000 - elapsed));
-        }
-        if (cancelled) break;
-
-        posterCacheAttemptedRef.current.add(target.key);
-        lastNetworkAt = Date.now();
-        await cacheItemPoster(target.item, target.kind, { imageVisibility });
-      }
-    };
-
-    void runPosterCacheFill();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [entriesLoaded, wishlistLoaded, entries, wishlistItems, imageVisibility, isOnline, cacheFillTrigger]);
-
   const currentYearEntries = useMemo(
     () => entries.filter((entry) => getEntryYear(entry.consumedAt) === currentYear),
     [entries, currentYear]
@@ -690,12 +613,10 @@ export default function App() {
   const missingPosterEligible = useMemo(
     () =>
       entries.filter((entry) => {
-        if (isSampleItem(entry) || entry.linkState === 'unresolved') return false;
+        if (isSampleItem(entry) || isUnresolvedItem(entry)) return false;
         if (entry.type === 'book') {
-          if (isTrustedLink(entry) && !entry.olWorkKey?.trim()) return false;
           return (!entry.coverId || !entry.coverEditionKey) && entry.title.trim().length > 0;
         }
-        if (isTrustedLink(entry) && !entry.imdbId?.trim()) return false;
         return (
           (!entry.posterUrl || isLegacyBlockedPosterUrl(entry.posterUrl) || entry.needsRefresh) &&
           (entry.externalId.trim().length > 0 ||
@@ -786,10 +707,6 @@ export default function App() {
     }
     if (activeWishlistDetail !== null) {
       wishlistDetailCloseGuardRef.current();
-      return true;
-    }
-    if (posterCheckOpen) {
-      posterCheckCloseGuardRef.current();
       return true;
     }
     if (settingsOpen) {
@@ -931,7 +848,6 @@ export default function App() {
         showToast('Could not save entry');
         return;
       }
-      void cacheItemPoster(entry, 'entry', { imageVisibility });
       setRecordOpen(false);
       setEditingEntry(null);
       setRecordWishlistPrefill(null);
@@ -953,7 +869,6 @@ export default function App() {
     }
 
     await saveEntry(entry);
-    void cacheItemPoster(entry, 'entry', { imageVisibility });
     setRecordOpen(false);
     setEditingEntry(null);
     setRecordWishlistPrefill(null);
@@ -980,7 +895,10 @@ export default function App() {
   const handleRefreshEntryDetails = useCallback(
     async (entry: Entry, manual: boolean): Promise<boolean> => {
       if (isSampleItem(entry)) return false;
-      if (!manual && entry.linkState === 'unresolved') return false;
+      if (!manual && isUnresolvedItem(entry)) return false;
+      if (!manual && isTrustedLink(entry) && !entry.imdbId?.trim() && !entry.olWorkKey?.trim()) {
+        return false;
+      }
       if (
         !entry.externalId.trim() &&
         !entry.imdbId &&
@@ -989,7 +907,7 @@ export default function App() {
       ) {
         return false;
       }
-      const hadExactId =
+      const hasExactId =
         entry.type === 'book' ? Boolean(entry.olWorkKey?.trim()) : Boolean(entry.imdbId?.trim());
       try {
         const details = await fetchEntryDetails(
@@ -1006,36 +924,35 @@ export default function App() {
           }
         );
         if (!details) {
-          // Never clear existing data or mark entries with an imdbId as unresolved
+          if (!hasExactId && !isTrustedLink(entry)) {
+            await updateEntryFields(entry.id, { linkState: 'unresolved' });
+          }
           return false;
         }
 
         const patch = buildEntryPatchFromDetails(entry, details);
-        if (entry.needsRefresh) patch.needsRefresh = undefined;
-        if (!hadExactId && !isTrustedLink(entry)) {
+        if (!isTrustedLink(entry)) {
           patch.linkState = 'auto';
         }
-        const mergedEntry = { ...entry, ...patch };
+        if (entry.needsRefresh) patch.needsRefresh = undefined;
         if (Object.keys(patch).length > 0) {
           await updateEntryFields(entry.id, patch);
-          void cacheItemPoster(mergedEntry, 'entry', { force: manual, imageVisibility });
           return true;
-        }
-        if (manual) {
-          void cacheItemPoster(mergedEntry, 'entry', { force: true, imageVisibility });
         }
         return false;
       } catch {
         return false;
       }
     },
-    [imageVisibility]
+    []
   );
 
   const handleFixMissingPosters = async (
     onProgress: (progress: PosterFixProgress) => void
   ): Promise<void> => {
-    const targets = missingPosterEligible;
+    const targets = missingPosterEligible.filter(
+      (target) => !isSampleItem(target) && !isUnresolvedItem(target)
+    );
     if (targets.length === 0) {
       showToast('No missing posters to fix');
       return;
@@ -1046,17 +963,8 @@ export default function App() {
 
     for (let i = 0; i < targets.length; i += 1) {
       const target = targets[i];
-      if (isSampleItem(target) || target.linkState === 'unresolved') {
-        onProgress({ done: i + 1, total: targets.length, currentTitle: target.title });
-        continue;
-      }
       try {
         if (target.type === 'book') {
-          if (isTrustedLink(target) && !target.olWorkKey?.trim()) {
-            onProgress({ done: i + 1, total: targets.length, currentTitle: target.title });
-            continue;
-          }
-          const hadExactKey = Boolean(target.olWorkKey?.trim());
           const author = target.authors?.[0] ?? target.creator;
           // Respect 1 request per second rate limit for Open Library lookups
           const elapsed = Date.now() - lastBookRequestAt;
@@ -1067,7 +975,7 @@ export default function App() {
             olWorkKey: target.olWorkKey,
             title: target.title,
             author,
-            year: target.releaseYear,
+            releaseYear: target.releaseYear,
             bypassCache: false,
           });
           if (lookup && !lookup.fromCache) {
@@ -1075,6 +983,12 @@ export default function App() {
           }
           if (lookup) {
             const patch: Partial<Entry> = {};
+            if (lookup.metaTitle) {
+              patch.metaTitle = lookup.metaTitle;
+            }
+            if (!isTrustedLink(target)) {
+              patch.linkState = 'auto';
+            }
             if (lookup.coverId && lookup.coverId !== target.coverId) {
               patch.coverId = lookup.coverId;
             }
@@ -1090,23 +1004,16 @@ export default function App() {
             if (lookup.posterUrl && !target.posterUrl) {
               patch.posterUrl = lookup.posterUrl;
             }
-            if (!hadExactKey && !isTrustedLink(target)) {
-              patch.linkState = 'auto';
-            }
             if (Object.keys(patch).length > 0) {
               await updateEntryFields(target.id, patch);
-              void cacheItemPoster({ ...target, ...patch }, 'entry', { imageVisibility });
               if (patch.coverId || patch.coverEditionKey || patch.posterUrl) {
                 fixedCount += 1;
               }
             }
+          } else if (!target.olWorkKey?.trim() && !isTrustedLink(target)) {
+            await updateEntryFields(target.id, { linkState: 'unresolved' });
           }
         } else {
-          if (isTrustedLink(target) && !target.imdbId?.trim()) {
-            onProgress({ done: i + 1, total: targets.length, currentTitle: target.title });
-            continue;
-          }
-          const hadExactId = Boolean(target.imdbId?.trim());
           const details = await fetchEntryDetails(
             target.type,
             target.externalId,
@@ -1117,14 +1024,15 @@ export default function App() {
           );
           if (details) {
             const patch = buildEntryPatchFromDetails(target, details);
-            if (!hadExactId && !isTrustedLink(target)) {
+            if (!isTrustedLink(target)) {
               patch.linkState = 'auto';
             }
             if (details.posterUrl) fixedCount += 1;
             if (Object.keys(patch).length > 0) {
               await updateEntryFields(target.id, patch);
-              void cacheItemPoster({ ...target, ...patch }, 'entry', { imageVisibility });
             }
+          } else if (!target.imdbId?.trim() && !isTrustedLink(target)) {
+            await updateEntryFields(target.id, { linkState: 'unresolved' });
           }
         }
       } catch {
@@ -1138,6 +1046,20 @@ export default function App() {
         ? `Updated ${fixedCount} of ${targets.length} covers & posters`
         : 'No new covers or posters found'
     );
+  };
+
+  const handleRecheckLinkedDetails = async (
+    onProgress: (progress: RecheckProgress) => void
+  ): Promise<RecheckSummary> => {
+    const summary = await recheckLinkedDetails({ onProgress });
+    setLastRecheckSummary(summary.summaryText);
+    try {
+      window.localStorage.setItem(CONFIG.LINK_RECHECK_DONE_STORAGE_KEY, '1');
+    } catch {
+      // Ignore storage quota errors
+    }
+    showToast(summary.summaryText);
+    return summary;
   };
 
   const handleDeleteEntry = async (id: string) => {
@@ -1167,7 +1089,6 @@ export default function App() {
 
   const handleSaveWishlistItem = async (item: WishlistItem, isEdit: boolean) => {
     await saveWishlistItem(item);
-    void cacheItemPoster(item, 'wishlist', { imageVisibility });
     setWishlistFormOpen(false);
     setEditingWishlistItem(null);
     setWishlistFocusPicker(false);
@@ -1186,9 +1107,9 @@ export default function App() {
   const handleRefreshWishlistDetails = useCallback(
     async (item: WishlistItem, manual: boolean): Promise<boolean> => {
       if (isSampleItem(item)) return false;
-      if (!manual && item.linkState === 'unresolved') return false;
+      if (!manual && isUnresolvedItem(item)) return false;
       if (!isWishlistItemLinked(item)) return false;
-      const hadExactId =
+      const hasExactId =
         item.type === 'book' ? Boolean(item.olWorkKey?.trim()) : Boolean(item.imdbId?.trim());
       try {
         const details = await fetchEntryDetails(
@@ -1205,75 +1126,39 @@ export default function App() {
           }
         );
         if (!details) {
-          // Never clear existing data or mark linked items unresolved on failed lookup
+          if (!hasExactId && !isTrustedLink(item)) {
+            await updateWishlistItemFields(item.id, { linkState: 'unresolved' });
+          }
           return false;
         }
         const patch = buildWishlistPatchFromDetails(item, details);
-        if (!hadExactId && !isTrustedLink(item)) {
+        if (!isTrustedLink(item)) {
           patch.linkState = 'auto';
         }
-        const mergedItem = { ...item, ...patch };
         if (Object.keys(patch).length > 0) {
           await updateWishlistItemFields(item.id, patch);
-          void cacheItemPoster(mergedItem, 'wishlist', { force: manual, imageVisibility });
           return true;
-        }
-        if (manual) {
-          void cacheItemPoster(mergedItem, 'wishlist', { force: true, imageVisibility });
         }
         return false;
       } catch {
         return false;
       }
     },
-    [imageVisibility]
+    []
   );
 
   const handleUnlinkEntry = useCallback(
     async (entry: Entry) => {
       await updateEntryFields(entry.id, buildUnlinkedEntryPatch());
-      showToast('Unlinked details');
+      showToast('Title unlinked');
     },
     [showToast]
   );
 
-  const handleUnlinkWishlist = useCallback(
+  const handleUnlinkWishlistItem = useCallback(
     async (item: WishlistItem) => {
       await updateWishlistItemFields(item.id, buildUnlinkedWishlistPatch());
-      showToast('Unlinked details');
-    },
-    [showToast]
-  );
-
-  const handlePickLinkedTitle = useCallback(
-    async (suggestion: Suggestion, details: EntryDetails | null) => {
-      if (!linkTarget) return;
-      if (linkTarget.kind === 'entry') {
-        const patch = buildEntryPatchFromSuggestion(linkTarget.item, suggestion, details);
-        await updateEntryFields(linkTarget.item.id, patch);
-        void cacheItemPoster({ ...linkTarget.item, ...patch }, 'entry', {
-          force: true,
-          imageVisibility,
-        });
-        showToast(`Linked to "${suggestion.title}"`);
-      } else {
-        const patch = buildWishlistPatchFromSuggestion(linkTarget.item, suggestion, details);
-        await updateWishlistItemFields(linkTarget.item.id, patch);
-        void cacheItemPoster({ ...linkTarget.item, ...patch }, 'wishlist', {
-          force: true,
-          imageVisibility,
-        });
-        showToast(`Linked to "${suggestion.title}"`);
-      }
-    },
-    [linkTarget, showToast, imageVisibility]
-  );
-
-  const handleRecheckLinkedDetails = useCallback(
-    async (onProgress: (progress: LinkRecheckProgress) => void): Promise<LinkRecheckResult> => {
-      const result = await recheckLinkedDetails({ onProgress });
-      showToast(result.summary);
-      return result;
+      showToast('Title unlinked');
     },
     [showToast]
   );
@@ -1298,9 +1183,6 @@ export default function App() {
       replaceImageVisibility(payload.settings?.imageVisibility);
       replaceShowWishlistCount(payload.settings?.showWishlistCount);
       const summary = await importBackupData(payload);
-      // Cached posters are excluded from backup files; re-trigger quiet background cache fill
-      posterCacheAttemptedRef.current.clear();
-      setCacheFillTrigger((n) => n + 1);
       if (
         summary.entriesAdded === 0 &&
         summary.notesImported === 0 &&
@@ -1360,7 +1242,6 @@ export default function App() {
     bgAttemptedRef.current.clear();
     metaBackfillAttemptedRef.current.clear();
     wishlistBackfillAttemptedRef.current.clear();
-    posterCacheAttemptedRef.current.clear();
     showToast('All data deleted');
   };
 
@@ -1447,7 +1328,6 @@ export default function App() {
 
         {/* Bottom navigation bar */}
         {!settingsOpen &&
-          !posterCheckOpen &&
           !recordOpen &&
           !wishlistFormOpen &&
           !activeMediaDetail &&
@@ -1484,25 +1364,12 @@ export default function App() {
             onLoadSampleData={handleLoadSampleData}
             onFixMissingPosters={handleFixMissingPosters}
             onRecheckLinkedDetails={handleRecheckLinkedDetails}
-            onOpenPosterCheck={() => setPosterCheckOpen(true)}
+            lastRecheckSummary={lastRecheckSummary}
             onDeleteAll={handleDeleteAll}
             onBack={() => setSettingsOpen(false)}
             onOpenFeedback={(mode) => setFeedbackMode(mode)}
             registerCloseGuard={(guard) => {
               settingsCloseGuardRef.current = guard;
-            }}
-          />
-        )}
-
-        {/* Full-screen Poster check tool (Settings > Developer > Poster check) */}
-        {posterCheckOpen && (
-          <PosterCheckPage
-            imageVisibility={imageVisibility}
-            onClose={() => setPosterCheckOpen(false)}
-            onOpenEntry={(entryId) => setDetailEntryId(entryId)}
-            onOpenWishlist={(itemId) => setWishlistDetailId(itemId)}
-            registerCloseGuard={(guard) => {
-              posterCheckCloseGuardRef.current = guard;
             }}
           />
         )}
@@ -1520,17 +1387,13 @@ export default function App() {
           entry={activeBookDetail}
           isDark={isDark}
           hideImage={activeBookDetail ? !imageVisibility[activeBookDetail.type] : false}
-          zIndexClass={
-            recordOpen || wishlistFormOpen || activeWishlistDetail || posterCheckOpen
-              ? 'z-[60]'
-              : 'z-50'
-          }
+          zIndexClass={recordOpen || wishlistFormOpen || activeWishlistDetail ? 'z-[60]' : 'z-50'}
           onClose={() => setDetailEntryId(null)}
           onEdit={handleOpenEdit}
-          onChangeLinkedTitle={(entry) => setLinkTarget({ kind: 'entry', item: entry })}
-          onUnlink={(entry) => void handleUnlinkEntry(entry)}
           onShareCard={(entry) => setShareCardEntryId(entry.id)}
           onDelete={(id) => void handleDeleteEntry(id)}
+          onChangeLink={(entry) => setLinkTarget({ kind: 'entry', item: entry })}
+          onUnlink={(entry) => void handleUnlinkEntry(entry)}
           onRefreshDetails={async (entry, manual) => {
             const ok = await handleRefreshEntryDetails(entry, manual);
             if (manual) {
@@ -1547,16 +1410,14 @@ export default function App() {
             isDark={isDark}
             hideImage={!imageVisibility[activeMediaDetail.type]}
             zIndexClass={
-              recordOpen || wishlistFormOpen || activeWishlistDetail || posterCheckOpen
-                ? 'z-[60]'
-                : 'z-50'
+              recordOpen || wishlistFormOpen || activeWishlistDetail ? 'z-[60]' : 'z-50'
             }
             onClose={() => setDetailEntryId(null)}
             onEdit={handleOpenEdit}
-            onChangeLinkedTitle={(entry) => setLinkTarget({ kind: 'entry', item: entry })}
-            onUnlink={(entry) => void handleUnlinkEntry(entry)}
             onShareCard={(entry) => setShareCardEntryId(entry.id)}
             onDelete={(id) => void handleDeleteEntry(id)}
+            onChangeLink={(entry) => setLinkTarget({ kind: 'entry', item: entry })}
+            onUnlink={(entry) => void handleUnlinkEntry(entry)}
             onRefreshDetails={async (entry, manual) => {
               const ok = await handleRefreshEntryDetails(entry, manual);
               if (manual) {
@@ -1592,14 +1453,13 @@ export default function App() {
             isDark={isDark}
             hideImage={!imageVisibility[activeWishlistDetail.type]}
             isOnline={isOnline}
-            zIndexClass={posterCheckOpen ? 'z-[60]' : 'z-40'}
             onClose={() => setWishlistDetailId(null)}
             onRecordIt={(item) => void startRecordFromWishlist(item)}
             onViewRecordedEntry={(entryId) => setDetailEntryId(entryId)}
             onEdit={handleOpenEditWishlist}
-            onChangeLinkedTitle={(item) => setLinkTarget({ kind: 'wishlist', item })}
-            onUnlink={(item) => void handleUnlinkWishlist(item)}
             onDelete={(id) => void handleDeleteWishlistItem(id)}
+            onChangeLink={(item) => setLinkTarget({ kind: 'wishlist', item })}
+            onUnlink={(item) => void handleUnlinkWishlistItem(item)}
             onRefreshDetails={async (item, manual) => {
               const ok = await handleRefreshWishlistDetails(item, manual);
               if (manual) {
@@ -1708,19 +1568,28 @@ export default function App() {
           }}
         />
 
-        {/* Shared manual link / change linked title picker sheet */}
-        {linkTarget && (
-          <LinkTitleSheet
-            key={`${linkTarget.kind}-${linkTarget.item.id}`}
-            open
-            type={linkTarget.item.type}
-            initialTitle={linkTarget.item.title}
-            isDark={isDark}
-            isOnline={isOnline}
-            onClose={() => setLinkTarget(null)}
-            onPick={handlePickLinkedTitle}
-          />
-        )}
+        {/* Manual link picker sheet */}
+        <LinkTitleSheet
+          open={linkTarget !== null}
+          type={linkTarget?.item.type ?? 'movie'}
+          initialTitle={linkTarget?.item.title ?? ''}
+          isDark={isDark}
+          isOnline={isOnline}
+          onClose={() => setLinkTarget(null)}
+          onSelectLinkedDetails={async (details, pickedTitle) => {
+            if (!linkTarget) return;
+            if (linkTarget.kind === 'entry') {
+              const patch = buildManualLinkEntryPatch(linkTarget.item, details, pickedTitle);
+              patch.isSample = undefined;
+              await updateEntryFields(linkTarget.item.id, patch);
+            } else {
+              const patch = buildManualLinkWishlistPatch(linkTarget.item, details, pickedTitle);
+              patch.isSample = undefined;
+              await updateWishlistItemFields(linkTarget.item.id, patch);
+            }
+            showToast('Linked title updated');
+          }}
+        />
 
         {/* Toast confirmation */}
         <Toast toast={toastState} onDismiss={dismissToast} />

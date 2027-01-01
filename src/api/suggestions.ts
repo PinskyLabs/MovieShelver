@@ -31,14 +31,11 @@ import {
   type NormalizedMediaItem,
 } from './providers/types';
 
-import {
-  OMDB_KEY_BANNER_MESSAGE,
-  OMDB_LIMIT_BANNER_MESSAGE,
-} from './omdbStatus';
+export const OMDB_MISSING_KEY_MESSAGE =
+  'OMDb key missing, movie and TV suggestions are unavailable';
 
-export const OMDB_MISSING_KEY_MESSAGE = OMDB_KEY_BANNER_MESSAGE;
-
-export const OMDB_LIMIT_REACHED_MESSAGE = OMDB_LIMIT_BANNER_MESSAGE;
+export const OMDB_LIMIT_REACHED_MESSAGE =
+  'Daily OMDb limit reached, try again tomorrow. You can still save with a custom name.';
 
 export interface SuggestionResult {
   suggestions: Suggestion[];
