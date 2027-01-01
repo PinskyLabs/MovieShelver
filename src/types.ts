@@ -8,12 +8,13 @@ export type SortOption = 'recent' | 'rating' | 'alpha';
 
 export type ThemeMode = 'system' | 'light' | 'dark';
 
-export type TabKey = 'timeline' | 'current' | 'settings';
+export type TabKey = 'timeline' | 'current' | 'wishlist' | 'settings';
 
 export interface Entry {
   id: string;
   type: EntryType;
   title: string;
+  titleKey?: string;
   posterUrl?: string;
   externalId: string; // imdbId for OMDb entries, ol-{workKey} for Open Library
   source: EntrySource;
@@ -115,6 +116,12 @@ export interface BookCoverCacheRecord {
   cachedAt: string; // ISO timestamp
 }
 
+export interface BookDetailsCacheRecord {
+  workKey: string;
+  data: EntryDetails;
+  cachedAt: string; // ISO timestamp
+}
+
 export interface YearNote {
   year: number;
   text: string;
@@ -149,12 +156,58 @@ export interface BackupSettings {
   imageVisibility?: ImageVisibilitySettings;
 }
 
+export interface WishlistItem {
+  id: string;
+  type: EntryType;
+  title: string;
+  titleKey?: string;
+  priority: string; // matches an id in PRIORITIES (src/config.ts)
+  recordedAt: string; // ISO date YYYY-MM-DD
+  createdAt: string; // ISO timestamp
+  updatedAt: string; // ISO timestamp
+
+  // Optional linked metadata (mirrors Entry fields)
+  source?: EntrySource;
+  externalId?: string;
+  posterUrl?: string;
+  releaseYear?: string;
+  creator?: string;
+  runtimeMinutes?: number;
+  totalSeasons?: number;
+  totalEpisodes?: number;
+  pageCount?: number;
+  languages?: string[];
+
+  // Movie & TV detail fields (OMDb)
+  imdbId?: string;
+  plot?: string;
+  director?: string;
+  writers?: string[];
+  actors?: string[];
+  genres?: string[];
+  imdbRating?: string;
+  imdbVotes?: string;
+
+  // Book detail fields (Open Library)
+  description?: string;
+  publisher?: string;
+  isbn?: string;
+  coverId?: number;
+  coverEditionKey?: string;
+  subjects?: string[];
+  olRating?: number;
+  olRatingCount?: number;
+  authors?: string[];
+  olWorkKey?: string;
+}
+
 export interface BackupPayload {
   app: 'MovieShelver';
   version: number;
   exportedAt: string;
   entries: Entry[];
   yearNotes: YearNote[];
+  wishlist?: WishlistItem[];
   settings?: BackupSettings;
 }
 
@@ -162,6 +215,8 @@ export interface ImportSummary {
   entriesAdded: number;
   entriesSkipped: number;
   notesImported: number;
+  wishlistAdded: number;
+  wishlistSkipped: number;
 }
 
 export interface ConnectionCheckItem {

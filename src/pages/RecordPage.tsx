@@ -1,22 +1,42 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Loader2, Minus, Plus, WifiOff, X } from 'lucide-react';
 import {
-  fetchEntryDetails,
-  fetchSuggestions,
-  getProviderLabel,
-  OMDB_MISSING_KEY_MESSAGE,
-} from '../api/suggestions';
-import { CONFIG } from '../config';
-import type { Entry, EntryDetails, EntrySource, EntryType, Suggestion } from '../types';
+  AlertCircle,
+  Check,
+  Heart,
+  History,
+  Loader2,
+  Minus,
+  Plus,
+  X,
+} from 'lucide-react';
+import { fetchEntryDetails } from '../api/suggestions';
+import { CONFIG, getPriorityConfig } from '../config';
+import { getCachedBookDetails, getCachedOmdbDetails } from '../db';
+import type {
+  Entry,
+  EntryDetails,
+  EntrySource,
+  EntryType,
+  Suggestion,
+  WishlistItem,
+} from '../types';
+import { formatLongDate, formatShortDate, getEntryYear } from '../utils/date';
 import { normalizePosterUrl } from '../utils/format';
+import {
+  extractMatchYear,
+  findMatchingWishlistItems,
+  findOtherYearMatches,
+  findSameYearDuplicate,
+  isWishlistItemLinked,
+} from '../utils/match';
 import { getRewatchableLabel } from '../utils/summary';
 import { generateId } from '../utils/uuid';
-import { BookCover } from '../components/BookCover';
+import { AlreadyOnShelfDialog } from '../components/AlreadyOnShelfDialog';
 import { Chips, type ChipOption } from '../components/Chips';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { LanguageSelect } from '../components/LanguageSelect';
-import { PosterImage } from '../components/PosterImage';
 import { StarRatingInput } from '../components/StarRating';
+import { TitlePicker } from '../components/TitlePicker';
 
 const TYPE_OPTIONS: readonly ChipOption<EntryType>[] = [
   { value: 'movie', label: 'Movie' },
@@ -24,100 +44,155 @@ const TYPE_OPTIONS: readonly ChipOption<EntryType>[] = [
   { value: 'book', label: 'Book' },
 ];
 
+export interface DuplicateFormChanges {
+  rating: boolean;
+  remarks: boolean;
+  watchedLanguage: boolean;
+  rewatchable: boolean;
+  consumedAt: boolean;
+}
+
 interface RecordPageProps {
   initialType: EntryType;
   editingEntry: Entry | null;
+  wishlistPrefill?: WishlistItem | null;
+  removeMatchingWishlistOnEdit?: boolean;
+  wishlistItems: WishlistItem[];
   todayISO: string;
   isDark: boolean;
   isOnline: boolean;
-  onSave: (entry: Entry, isEdit: boolean) => Promise<void>;
+  onSave: (entry: Entry, isEdit: boolean, wishlistIdsToRemove?: string[]) => Promise<void>;
   onCancel: () => void;
+  onViewRecordedEntry: (entryId: string) => void;
+  onUpdateExistingFromDuplicate: (
+    existingEntry: Entry,
+    incomingDraft: Entry,
+    changes: DuplicateFormChanges,
+    wishlistPrefill: WishlistItem | null
+  ) => void;
   registerCloseGuard: (guard: () => void) => void;
+}
+
+function buildInitialDetails(
+  editingEntry: Entry | null,
+  wishlistPrefill: WishlistItem | null
+): EntryDetails | null {
+  const sourceItem = editingEntry ?? (wishlistPrefill && isWishlistItemLinked(wishlistPrefill) ? wishlistPrefill : null);
+  if (!sourceItem) return null;
+
+  return {
+    posterUrl: sourceItem.posterUrl,
+    releaseYear: sourceItem.releaseYear,
+    creator: sourceItem.creator,
+    runtimeMinutes: sourceItem.runtimeMinutes,
+    totalSeasons: sourceItem.totalSeasons,
+    totalEpisodes: sourceItem.totalEpisodes,
+    pageCount: sourceItem.pageCount,
+    languages: sourceItem.languages,
+    imdbId: sourceItem.imdbId,
+    plot: sourceItem.plot,
+    director: sourceItem.director,
+    writers: sourceItem.writers,
+    actors: sourceItem.actors,
+    genres: sourceItem.genres,
+    imdbRating: sourceItem.imdbRating,
+    imdbVotes: sourceItem.imdbVotes,
+    description: sourceItem.description,
+    publisher: sourceItem.publisher,
+    isbn: sourceItem.isbn,
+    coverId: sourceItem.coverId,
+    coverEditionKey: sourceItem.coverEditionKey,
+    subjects: sourceItem.subjects,
+    olRating: sourceItem.olRating,
+    olRatingCount: sourceItem.olRatingCount,
+    authors: sourceItem.authors,
+    olWorkKey: sourceItem.olWorkKey,
+  };
 }
 
 export function RecordPage({
   initialType,
   editingEntry,
+  wishlistPrefill = null,
+  removeMatchingWishlistOnEdit = false,
+  wishlistItems,
   todayISO,
   isDark,
   isOnline,
   onSave,
   onCancel,
+  onViewRecordedEntry,
+  onUpdateExistingFromDuplicate,
   registerCloseGuard,
 }: RecordPageProps) {
   const isEditing = editingEntry !== null;
+  const isPrefillLinked = Boolean(wishlistPrefill && isWishlistItemLinked(wishlistPrefill));
+  const initialLinkedSource = editingEntry ?? (isPrefillLinked ? wishlistPrefill : null);
 
-  const [type, setType] = useState<EntryType>(editingEntry?.type ?? initialType);
-  const [title, setTitle] = useState<string>(editingEntry?.title ?? '');
-  const [posterUrl, setPosterUrl] = useState<string | undefined>(editingEntry?.posterUrl);
-  const [externalId, setExternalId] = useState<string>(editingEntry?.externalId ?? '');
-  const [source, setSource] = useState<EntrySource>(editingEntry?.source ?? 'manual');
-  const [releaseYear, setReleaseYear] = useState<string | undefined>(editingEntry?.releaseYear);
-  const [creator, setCreator] = useState<string | undefined>(editingEntry?.creator);
+  const [type, setType] = useState<EntryType>(
+    editingEntry?.type ?? wishlistPrefill?.type ?? initialType
+  );
+  const [title, setTitle] = useState<string>(
+    editingEntry?.title ?? wishlistPrefill?.title ?? ''
+  );
+  const [posterUrl, setPosterUrl] = useState<string | undefined>(
+    initialLinkedSource?.posterUrl
+  );
+  const [externalId, setExternalId] = useState<string>(
+    initialLinkedSource?.externalId ?? ''
+  );
+  const [source, setSource] = useState<EntrySource>(
+    initialLinkedSource?.source ?? 'manual'
+  );
+  const [releaseYear, setReleaseYear] = useState<string | undefined>(
+    initialLinkedSource?.releaseYear
+  );
+  const [creator, setCreator] = useState<string | undefined>(
+    initialLinkedSource?.creator
+  );
   const [rating, setRating] = useState<number>(editingEntry?.rating ?? 0);
   const [rewatchable, setRewatchable] = useState<boolean>(editingEntry?.rewatchable ?? false);
   const [watchedLanguage, setWatchedLanguage] = useState<string>(
-    editingEntry?.watchedLanguage ?? editingEntry?.languages?.[0] ?? ''
+    editingEntry?.watchedLanguage ??
+      editingEntry?.languages?.[0] ??
+      (isPrefillLinked ? wishlistPrefill?.languages?.[0] ?? '' : '')
   );
   const [consumedAt, setConsumedAt] = useState<string>(editingEntry?.consumedAt ?? todayISO);
   const [remarks, setRemarks] = useState<string>(editingEntry?.remarks ?? '');
 
   // Stored rich metadata (fetched automatically, never asks for runtime)
-  const [titleLanguages, setTitleLanguages] = useState<string[]>(editingEntry?.languages ?? []);
+  const [titleLanguages, setTitleLanguages] = useState<string[]>(
+    initialLinkedSource?.languages ?? []
+  );
   const [fetchedDetails, setFetchedDetails] = useState<EntryDetails | null>(() =>
-    editingEntry
-      ? {
-          posterUrl: editingEntry.posterUrl,
-          releaseYear: editingEntry.releaseYear,
-          creator: editingEntry.creator,
-          runtimeMinutes: editingEntry.runtimeMinutes,
-          totalSeasons: editingEntry.totalSeasons,
-          totalEpisodes: editingEntry.totalEpisodes,
-          pageCount: editingEntry.pageCount,
-          languages: editingEntry.languages,
-          imdbId: editingEntry.imdbId,
-          plot: editingEntry.plot,
-          director: editingEntry.director,
-          writers: editingEntry.writers,
-          actors: editingEntry.actors,
-          genres: editingEntry.genres,
-          imdbRating: editingEntry.imdbRating,
-          imdbVotes: editingEntry.imdbVotes,
-          description: editingEntry.description,
-          publisher: editingEntry.publisher,
-          isbn: editingEntry.isbn,
-          coverId: editingEntry.coverId,
-          coverEditionKey: editingEntry.coverEditionKey,
-          subjects: editingEntry.subjects,
-          olRating: editingEntry.olRating,
-          olRatingCount: editingEntry.olRatingCount,
-          authors: editingEntry.authors,
-          olWorkKey: editingEntry.olWorkKey,
-        }
-      : null
+    buildInitialDetails(editingEntry, wishlistPrefill)
   );
 
   // TV seasons state
-  const [totalSeasons, setTotalSeasons] = useState<number | undefined>(editingEntry?.totalSeasons);
+  const [totalSeasons, setTotalSeasons] = useState<number | undefined>(
+    initialLinkedSource?.totalSeasons
+  );
   const [watchedSeasons, setWatchedSeasons] = useState<number[]>(
     editingEntry?.watchedSeasons ? [...editingEntry.watchedSeasons].sort((a, b) => a - b) : []
   );
   const [manualSeasonCount, setManualSeasonCount] = useState<number>(
-    editingEntry?.totalSeasons ??
+    initialLinkedSource?.totalSeasons ??
       (editingEntry?.watchedSeasons?.length
         ? Math.max(...editingEntry.watchedSeasons)
         : 1)
   );
   const [loadingSeasons, setLoadingSeasons] = useState<boolean>(false);
 
-  // Suggestion search state
-  const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
-  const [dropdownOpen, setDropdownOpen] = useState(false);
-  const [isSearching, setIsSearching] = useState(false);
-  const [searchError, setSearchError] = useState<string | null>(null);
-  const [hasSearched, setHasSearched] = useState(false);
-  const skipNextSearchRef = useRef<boolean>(Boolean(editingEntry));
+  // TitlePicker search control refs
+  const skipNextSearchRef = useRef<boolean>(Boolean(editingEntry) || isPrefillLinked);
+  const immediateSearchRef = useRef<boolean>(Boolean(wishlistPrefill) && !isPrefillLinked);
   const userTouchedLanguageRef = useRef<boolean>(Boolean(editingEntry?.watchedLanguage));
+
+  // Wishlist banners & auto-remove switch
+  const [wishlistBannerVisible, setWishlistBannerVisible] = useState<boolean>(
+    Boolean(wishlistPrefill)
+  );
+  const [removeFromWishlist, setRemoveFromWishlist] = useState<boolean>(true);
 
   // Validation & dialog state
   const [validationErrors, setValidationErrors] = useState<{
@@ -128,21 +203,34 @@ export function RecordPage({
   }>({});
   const [saving, setSaving] = useState(false);
   const [discardDialogOpen, setDiscardDialogOpen] = useState(false);
-  const searchAreaRef = useRef<HTMLDivElement>(null);
+  const [sameYearMatch, setSameYearMatch] = useState<Entry | null>(null);
+  const [otherYearMatches, setOtherYearMatches] = useState<Entry[]>([]);
+  const [pendingDuplicate, setPendingDuplicate] = useState<{
+    existing: Entry;
+    draft: Entry;
+    changes: DuplicateFormChanges;
+  } | null>(null);
+  const entryMatchSeqRef = useRef(0);
 
   const initialSnapshot = useMemo(
     () => ({
-      type: editingEntry?.type ?? initialType,
-      title: editingEntry?.title ?? '',
+      type: editingEntry?.type ?? wishlistPrefill?.type ?? initialType,
+      title: editingEntry?.title ?? wishlistPrefill?.title ?? '',
       rating: editingEntry?.rating ?? 0,
       rewatchable: editingEntry?.rewatchable ?? false,
-      watchedLanguage: editingEntry?.watchedLanguage ?? editingEntry?.languages?.[0] ?? '',
+      watchedLanguage:
+        editingEntry?.watchedLanguage ??
+        editingEntry?.languages?.[0] ??
+        (isPrefillLinked ? wishlistPrefill?.languages?.[0] ?? '' : ''),
       consumedAt: editingEntry?.consumedAt ?? todayISO,
       remarks: editingEntry?.remarks ?? '',
-      posterUrl: editingEntry?.posterUrl ?? '',
-      watchedSeasonsKey: (editingEntry?.watchedSeasons ?? []).slice().sort((a, b) => a - b).join(','),
+      posterUrl: initialLinkedSource?.posterUrl ?? '',
+      watchedSeasonsKey: (editingEntry?.watchedSeasons ?? [])
+        .slice()
+        .sort((a, b) => a - b)
+        .join(','),
     }),
-    [editingEntry, initialType, todayISO]
+    [editingEntry, wishlistPrefill, initialType, todayISO, isPrefillLinked, initialLinkedSource]
   );
 
   const currentSeasonsKey = watchedSeasons.slice().sort((a, b) => a - b).join(',');
@@ -159,6 +247,14 @@ export function RecordPage({
     currentSeasonsKey !== initialSnapshot.watchedSeasonsKey;
 
   const attemptClose = () => {
+    if (pendingDuplicate) {
+      setPendingDuplicate(null);
+      return;
+    }
+    if (discardDialogOpen) {
+      setDiscardDialogOpen(false);
+      return;
+    }
     if (hasUnsavedChanges) {
       setDiscardDialogOpen(true);
       return;
@@ -170,19 +266,91 @@ export function RecordPage({
     registerCloseGuard(attemptClose);
   });
 
-  // Close suggestions dropdown on outside tap
+  // Live check for matching wishlist items (new entries only)
+  const matchingWishlistItems = useMemo(() => {
+    if (isEditing) return [];
+    const trimmed = title.trim();
+    if (!trimmed) return [];
+    return findMatchingWishlistItems(
+      {
+        type,
+        title: trimmed,
+        releaseYear,
+        imdbId: fetchedDetails?.imdbId,
+        olWorkKey: fetchedDetails?.olWorkKey,
+      },
+      wishlistItems
+    );
+  }, [
+    isEditing,
+    type,
+    title,
+    releaseYear,
+    fetchedDetails?.imdbId,
+    fetchedDetails?.olWorkKey,
+    wishlistItems,
+  ]);
+
+  const selectedYear = consumedAt ? getEntryYear(consumedAt) : getEntryYear(todayISO);
+
+  // Live local-only duplicate check against all recorded entries (new entries only, always fresh from DB)
   useEffect(() => {
-    const onPointerDown = (event: PointerEvent) => {
-      if (
-        searchAreaRef.current &&
-        !searchAreaRef.current.contains(event.target as Node)
-      ) {
-        setDropdownOpen(false);
-      }
+    if (isEditing) {
+      setSameYearMatch(null);
+      setOtherYearMatches([]);
+      return;
+    }
+
+    const seq = entryMatchSeqRef.current + 1;
+    entryMatchSeqRef.current = seq;
+    const trimmed = title.trim();
+    const imdbId = type !== 'book' ? fetchedDetails?.imdbId : undefined;
+    const olWorkKey = type === 'book' ? fetchedDetails?.olWorkKey : undefined;
+
+    if (!trimmed && !imdbId && !olWorkKey) {
+      setSameYearMatch(null);
+      setOtherYearMatches([]);
+      return;
+    }
+
+    const candidate = {
+      type,
+      title: trimmed,
+      releaseYear,
+      imdbId,
+      olWorkKey,
     };
-    document.addEventListener('pointerdown', onPointerDown);
-    return () => document.removeEventListener('pointerdown', onPointerDown);
-  }, []);
+
+    let cancelled = false;
+    void Promise.all([
+      findSameYearDuplicate(candidate, selectedYear),
+      findOtherYearMatches(candidate, selectedYear),
+    ])
+      .then(([same, others]) => {
+        if (!cancelled && entryMatchSeqRef.current === seq) {
+          setSameYearMatch(same);
+          setOtherYearMatches(others);
+        }
+      })
+      .catch(() => {
+        if (!cancelled && entryMatchSeqRef.current === seq) {
+          setSameYearMatch(null);
+          setOtherYearMatches([]);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    isEditing,
+    type,
+    title,
+    releaseYear,
+    fetchedDetails?.imdbId,
+    fetchedDetails?.olWorkKey,
+    selectedYear,
+  ]);
 
   const applyFetchedDetails = (details: EntryDetails) => {
     setFetchedDetails((prev) => ({
@@ -235,7 +403,30 @@ export function RecordPage({
     }
   };
 
-  // When editing an existing TV series with an imdbId and missing totalSeasons, fetch from OMDb (cached)
+  // For linked wishlist prefills, silently hydrate any missing details from local cache (zero network cost)
+  useEffect(() => {
+    if (!isPrefillLinked || !wishlistPrefill) return;
+    let active = true;
+
+    const hydrateFromCache = async () => {
+      if (wishlistPrefill.type === 'book' && wishlistPrefill.olWorkKey) {
+        const cached = await getCachedBookDetails(wishlistPrefill.olWorkKey);
+        if (active && cached) applyFetchedDetails(cached);
+      } else if (wishlistPrefill.type !== 'book' && wishlistPrefill.imdbId) {
+        const cached = await getCachedOmdbDetails(wishlistPrefill.imdbId);
+        if (active && cached) applyFetchedDetails(cached);
+      }
+    };
+
+    void hydrateFromCache();
+    return () => {
+      active = false;
+    };
+    // Only run once when opening the prefilled Record page
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // When editing an existing TV series (or linked wishlist TV item) with an imdbId and missing totalSeasons, fetch from OMDb (cached)
   useEffect(() => {
     if (type !== 'tv' || !externalId.trim() || totalSeasons) return;
 
@@ -256,72 +447,11 @@ export function RecordPage({
     return () => controller.abort();
   }, [type, externalId]);
 
-  const omdbKeyMissingForType = type !== 'book' && !CONFIG.OMDB_API_KEY;
-
-  // Debounced live suggestion search (OMDb for movies/TV after 3 chars, Open Library for books)
-  useEffect(() => {
-    if (skipNextSearchRef.current) {
-      skipNextSearchRef.current = false;
-      return;
-    }
-
-    const query = title.trim();
-    if (!query || omdbKeyMissingForType) {
-      setSuggestions([]);
-      setSearchError(null);
-      setHasSearched(false);
-      setIsSearching(false);
-      setDropdownOpen(false);
-      return;
-    }
-
-    const controller = new AbortController();
-    if (type === 'book' || query.length >= CONFIG.OMDB_MIN_QUERY_LENGTH) {
-      setDropdownOpen(true);
-      setIsSearching(true);
-    } else {
-      setDropdownOpen(false);
-      setIsSearching(false);
-      setSuggestions([]);
-      setHasSearched(false);
-    }
-    setSearchError(null);
-
-    const timer = window.setTimeout(() => {
-      void fetchSuggestions(type, query, controller.signal)
-        .then((result) => {
-          if (controller.signal.aborted) return;
-          if (result.tooShort) {
-            setSuggestions([]);
-            setSearchError(null);
-            setHasSearched(false);
-            setIsSearching(false);
-            setDropdownOpen(false);
-            return;
-          }
-          setSuggestions(result.suggestions);
-          setSearchError(result.message ?? null);
-          setHasSearched(true);
-          setIsSearching(false);
-          setDropdownOpen(true);
-        })
-        .catch((err) => {
-          if (err instanceof DOMException && err.name === 'AbortError') return;
-          setSuggestions([]);
-          setSearchError('Search failed. You can still save this title manually.');
-          setHasSearched(true);
-          setIsSearching(false);
-        });
-    }, CONFIG.SUGGESTION_DEBOUNCE_MS);
-
-    return () => {
-      window.clearTimeout(timer);
-      controller.abort();
-    };
-  }, [title, type, omdbKeyMissingForType]);
-
   const handleTypeChange = (nextType: EntryType) => {
     if (nextType === type) return;
+    if (wishlistPrefill && !isPrefillLinked) {
+      immediateSearchRef.current = true;
+    }
     setType(nextType);
     setPosterUrl(undefined);
     setExternalId('');
@@ -335,9 +465,6 @@ export function RecordPage({
     setTotalSeasons(undefined);
     setWatchedSeasons([]);
     setManualSeasonCount(1);
-    setSuggestions([]);
-    setSearchError(null);
-    setHasSearched(false);
     setValidationErrors((prev) => ({ ...prev, seasons: undefined }));
   };
 
@@ -358,7 +485,6 @@ export function RecordPage({
   };
 
   const handleSelectSuggestion = (item: Suggestion) => {
-    skipNextSearchRef.current = true;
     userTouchedLanguageRef.current = false;
     const resolvedExternalId =
       item.source === 'omdb' ? item.imdbId ?? item.externalId : item.externalId;
@@ -369,10 +495,6 @@ export function RecordPage({
     setSource(item.source);
     setReleaseYear(item.releaseYear);
     setCreator(item.creator);
-    setDropdownOpen(false);
-    setSuggestions([]);
-    setHasSearched(false);
-    setSearchError(null);
     setValidationErrors((prev) => ({ ...prev, title: undefined, seasons: undefined }));
 
     setFetchedDetails({
@@ -513,7 +635,11 @@ export function RecordPage({
             title.trim(),
             undefined,
             releaseYear,
-            { imdbId: merged.imdbId, olWorkKey: merged.olWorkKey }
+            {
+              imdbId: merged.imdbId,
+              olWorkKey: merged.olWorkKey,
+              author: merged.authors?.[0] ?? creator,
+            }
           );
           if (latest) {
             merged = {
@@ -602,9 +728,7 @@ export function RecordPage({
         totalEpisodes: type === 'tv' ? merged.totalEpisodes : undefined,
         languages: finalLanguages,
         watchedSeasons:
-          type === 'tv'
-            ? watchedSeasons.slice().sort((a, b) => a - b)
-            : undefined,
+          type === 'tv' ? watchedSeasons.slice().sort((a, b) => a - b) : undefined,
 
         // OMDb movie/TV fields
         imdbId: finalImdbId,
@@ -629,7 +753,63 @@ export function RecordPage({
         olWorkKey: type === 'book' ? merged.olWorkKey : undefined,
       };
 
-      await onSave(entry, isEditing);
+      // Save-time duplicate check for new entries (always fresh from IndexedDB)
+      if (!isEditing) {
+        const entryYear = getEntryYear(entry.consumedAt);
+        const dup = await findSameYearDuplicate(
+          {
+            type: entry.type,
+            title: entry.title,
+            releaseYear: entry.releaseYear,
+            imdbId: entry.imdbId,
+            olWorkKey: entry.olWorkKey,
+          },
+          entryYear
+        );
+        if (dup) {
+          setPendingDuplicate({
+            existing: dup,
+            draft: entry,
+            changes: {
+              rating: rating >= 1 && rating <= 5,
+              remarks: remarks.trim().length > 0,
+              watchedLanguage:
+                userTouchedLanguageRef.current && watchedLanguage.trim().length > 0,
+              rewatchable: rewatchable !== false,
+              consumedAt: consumedAt !== todayISO,
+            },
+          });
+          return;
+        }
+      }
+
+      // Deduplicate wishlist IDs to remove (atomic transaction with entry save)
+      let idsToRemove: string[] = [];
+      const shouldRemoveWishlist =
+        (!isEditing && removeFromWishlist) ||
+        (isEditing && (Boolean(wishlistPrefill) || removeMatchingWishlistOnEdit));
+
+      if (shouldRemoveWishlist) {
+        const idSet = new Set<string>();
+        if (wishlistPrefill) idSet.add(wishlistPrefill.id);
+        if (!isEditing || removeMatchingWishlistOnEdit) {
+          for (const match of findMatchingWishlistItems(
+            {
+              type: entry.type,
+              title: entry.title,
+              releaseYear: entry.releaseYear,
+              imdbId: entry.imdbId,
+              olWorkKey: entry.olWorkKey,
+            },
+            wishlistItems
+          )) {
+            idSet.add(match.id);
+          }
+        }
+        idsToRemove = Array.from(idSet);
+      }
+
+      await onSave(entry, isEditing, idsToRemove);
     } finally {
       setSaving(false);
     }
@@ -644,10 +824,12 @@ export function RecordPage({
 
   const languageLabel = type === 'book' ? 'Read in (language)' : 'Watched in (language)';
   const dateLabel = type === 'book' ? 'Read on' : 'Watched on';
+  const primaryMatch = matchingWishlistItems[0];
+  const extraMatchCount = Math.max(0, matchingWishlistItems.length - 1);
 
   return (
     <div
-      className="fixed inset-0 z-40 flex justify-center bg-canvas text-ink dark:bg-canvas-dark dark:text-ink-dark"
+      className="fixed inset-0 z-50 flex justify-center bg-canvas text-ink dark:bg-canvas-dark dark:text-ink-dark"
       role="dialog"
       aria-modal="true"
       aria-label={isEditing ? 'Edit entry' : 'Add entry'}
@@ -681,6 +863,29 @@ export function RecordPage({
           className="flex flex-1 flex-col overflow-y-auto overscroll-contain"
         >
           <div className="flex flex-col gap-6 px-5 pt-5 pb-8">
+            {wishlistPrefill && wishlistBannerVisible && (
+              <div
+                role="status"
+                className="flex items-start gap-2.5 rounded-2xl border border-accent/25 bg-accent-soft/75 px-3.5 py-2.5 text-[13px] leading-[1.4] text-ink dark:border-accent-dark/30 dark:bg-accent-dark-soft/75 dark:text-ink-dark"
+              >
+                <Heart
+                  className="mt-0.5 h-4 w-4 shrink-0 fill-accent text-accent dark:fill-accent-dark dark:text-accent-dark"
+                  aria-hidden="true"
+                />
+                <p className="flex-1">
+                  From your wishlist: saving will remove it from the wishlist.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setWishlistBannerVisible(false)}
+                  aria-label="Dismiss notice"
+                  className="-my-1 -mr-1.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-ink-muted transition-colors hover:bg-black/5 hover:text-ink dark:text-ink-muted-dark dark:hover:bg-white/10 dark:hover:text-ink-dark"
+                >
+                  <X className="h-4 w-4" aria-hidden="true" />
+                </button>
+              </div>
+            )}
+
             {/* 1. Date */}
             <div className="flex flex-col gap-2">
               <label
@@ -725,174 +930,149 @@ export function RecordPage({
               />
             </div>
 
-            {/* 2. Name with live suggestions */}
-            <div ref={searchAreaRef} className="relative flex flex-col gap-2">
-              <label
-                htmlFor="entry-title-input"
-                className="text-[13px] font-medium text-ink-muted dark:text-ink-muted-dark"
-              >
-                Name
-              </label>
-
-              <input
-                id="entry-title-input"
-                type="text"
-                autoComplete="off"
-                autoCorrect="off"
-                value={title}
-                onChange={(e) => handleTitleChange(e.target.value)}
-                onFocus={() => {
-                  if (
-                    title.trim() &&
-                    !omdbKeyMissingForType &&
-                    (suggestions.length > 0 || searchError || hasSearched)
-                  ) {
-                    setDropdownOpen(true);
-                  }
+            {/* 3. Name with shared TitlePicker + live wishlist match banner */}
+            <div className="flex flex-col gap-2.5">
+              <TitlePicker
+                inputId="entry-title-input"
+                label="Name"
+                type={type}
+                title={title}
+                source={source}
+                externalId={externalId}
+                posterUrl={posterUrl}
+                releaseYear={releaseYear}
+                creator={creator}
+                bookMeta={{
+                  coverId: fetchedDetails?.coverId,
+                  coverEditionKey: fetchedDetails?.coverEditionKey,
+                  isbn: fetchedDetails?.isbn,
                 }}
                 placeholder={namePlaceholder}
-                className={`min-h-[50px] w-full rounded-2xl border bg-surface px-4 text-[15px] text-ink placeholder:text-ink-muted/65 transition-colors focus:border-accent focus:outline-none dark:bg-surface-dark dark:text-ink-dark dark:placeholder:text-ink-muted-dark/55 dark:focus:border-accent-dark ${
-                  validationErrors.title
-                    ? 'border-[#B13D33] dark:border-[#E68A82]'
-                    : 'border-hairline dark:border-hairline-dark'
-                }`}
+                error={validationErrors.title}
+                isDark={isDark}
+                isOnline={isOnline}
+                skipNextSearchRef={skipNextSearchRef}
+                immediateSearchRef={immediateSearchRef}
+                onTitleChange={handleTitleChange}
+                onSelectSuggestion={handleSelectSuggestion}
+                onClearMatch={handleClearMatch}
               />
 
-              {omdbKeyMissingForType && (
-                <p className="rounded-xl bg-[#F6ECE9] px-3 py-2 text-[12px] font-medium leading-[1.45] text-[#8E3830] dark:bg-[#332321] dark:text-[#EDABA5]">
-                  {OMDB_MISSING_KEY_MESSAGE}
-                </p>
-              )}
+              {/* Live same-year duplicate banner (amber) */}
+              {!isEditing &&
+                sameYearMatch &&
+                (() => {
+                  const matchYear = extractMatchYear(sameYearMatch.releaseYear);
+                  const yearPart = matchYear ? ` (${matchYear})` : '';
+                  const verb = sameYearMatch.type === 'book' ? 'read on' : 'watched on';
+                  const starWord = sameYearMatch.rating === 1 ? 'star' : 'stars';
 
-              {validationErrors.title && (
-                <p className="text-[12px] font-medium text-[#A63D34] dark:text-[#E68A82]">
-                  {validationErrors.title}
-                </p>
-              )}
-
-              {/* Matched item preview chip */}
-              {source !== 'manual' && (
-                <div className="flex items-center gap-3 rounded-2xl bg-surface p-2.5 shadow-[0_1px_4px_rgba(31,29,26,0.05)] dark:bg-surface-dark">
-                  <div className="w-10 shrink-0 overflow-hidden rounded-lg">
-                    {type === 'book' ? (
-                      <BookCover
-                        title={title}
-                        coverId={fetchedDetails?.coverId}
-                        coverEditionKey={fetchedDetails?.coverEditionKey}
-                        isbn={fetchedDetails?.isbn}
-                        posterUrl={posterUrl}
-                        isDark={isDark}
-                        size="xs"
+                  return (
+                    <div
+                      role="status"
+                      aria-live="polite"
+                      className="flex items-start gap-2.5 rounded-2xl border border-[#DFC99B] bg-[#FBF4E4] px-3.5 py-3 text-[13px] leading-[1.45] text-[#5C4415] dark:border-[#5C4B2A] dark:bg-[#2B2416] dark:text-[#EAD39C]"
+                    >
+                      <AlertCircle
+                        className="mt-0.5 h-4 w-4 shrink-0 text-[#9A6B16] dark:text-[#D9AE5A]"
+                        strokeWidth={2}
+                        aria-hidden="true"
                       />
-                    ) : (
-                      <PosterImage
-                        title={title}
-                        posterUrl={posterUrl}
-                        isDark={isDark}
-                        size="xs"
-                        loading="eager"
-                      />
-                    )}
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-[13px] font-semibold text-ink dark:text-ink-dark">
-                      {title}
-                    </p>
-                    <p className="truncate text-[12px] text-ink-muted dark:text-ink-muted-dark">
-                      {[releaseYear, creator, getProviderLabel(source)]
-                        .filter(Boolean)
-                        .join(' · ')}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={handleClearMatch}
-                    aria-label="Clear matched poster"
-                    className="flex min-h-[40px] min-w-[40px] items-center justify-center rounded-xl text-ink-muted hover:bg-surface-muted hover:text-ink dark:text-ink-muted-dark dark:hover:bg-surface-muted-dark dark:hover:text-ink-dark"
-                  >
-                    <X className="h-4 w-4" aria-hidden="true" />
-                  </button>
-                </div>
-              )}
+                      <div className="min-w-0 flex-1">
+                        <p className="break-words">
+                          You already recorded this in {selectedYear}: {sameYearMatch.title}
+                          {yearPart}, {verb} {formatLongDate(sameYearMatch.consumedAt)}, rated{' '}
+                          {sameYearMatch.rating} {starWord}. Saving will ask whether to update it.
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => onViewRecordedEntry(sameYearMatch.id)}
+                          className="mt-1 inline-flex min-h-[48px] items-center rounded-xl px-1 text-[13px] font-semibold text-[#7A520B] underline underline-offset-2 transition-opacity hover:opacity-80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9A6B16] dark:text-[#E8C476] dark:focus-visible:outline-[#D9AE5A]"
+                        >
+                          View entry
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })()}
 
-              {/* Suggestions dropdown */}
-              {dropdownOpen && !omdbKeyMissingForType && (
+              {/* Live other-year match banner (calm neutral rewatch / re-read notice) */}
+              {!isEditing &&
+                !sameYearMatch &&
+                otherYearMatches.length > 0 &&
+                (() => {
+                  const latestOther = otherYearMatches[0];
+                  const otherYear = getEntryYear(latestOther.consumedAt);
+                  const starWord = latestOther.rating === 1 ? 'star' : 'stars';
+                  const repeatWord = type === 'book' ? 're-read' : 'rewatch';
+
+                  return (
+                    <div
+                      role="status"
+                      aria-live="polite"
+                      className="flex items-start gap-2.5 rounded-2xl border border-hairline bg-surface-muted/65 px-3.5 py-3 text-[13px] leading-[1.45] text-ink dark:border-hairline-dark dark:bg-surface-muted-dark/55 dark:text-ink-dark"
+                    >
+                      <History
+                        className="mt-0.5 h-4 w-4 shrink-0 text-ink-muted dark:text-ink-muted-dark"
+                        strokeWidth={2}
+                        aria-hidden="true"
+                      />
+                      <p className="min-w-0 flex-1 break-words">
+                        You recorded this in {otherYear} (rated {latestOther.rating} {starWord}).
+                        Saving adds a new entry for {selectedYear}, like a {repeatWord}.
+                      </p>
+                    </div>
+                  );
+                })()}
+
+              {!isEditing && primaryMatch && (
                 <div
-                  role="listbox"
-                  aria-label="Title suggestions"
-                  className="absolute top-[82px] left-0 right-0 z-20 max-h-[296px] overflow-y-auto overscroll-contain rounded-2xl border border-hairline bg-surface shadow-[0_12px_32px_rgba(31,29,26,0.14)] dark:border-hairline-dark dark:bg-surface-dark dark:shadow-[0_14px_34px_rgba(0,0,0,0.55)]"
+                  role="status"
+                  className="flex flex-col gap-2.5 rounded-2xl border border-accent/25 bg-accent-soft/75 px-3.5 py-3 text-[13px] leading-[1.45] text-ink dark:border-accent-dark/30 dark:bg-accent-dark-soft/75 dark:text-ink-dark"
                 >
-                  {isSearching && (
-                    <div className="flex items-center gap-2.5 px-4 py-4 text-[13px] text-ink-muted dark:text-ink-muted-dark">
-                      <Loader2 className="h-4 w-4 animate-spin text-accent dark:text-accent-dark" />
-                      <span>Searching…</span>
-                    </div>
-                  )}
+                  <div className="flex items-start gap-2.5">
+                    <Heart
+                      className="mt-0.5 h-4 w-4 shrink-0 fill-accent text-accent dark:fill-accent-dark dark:text-accent-dark"
+                      aria-hidden="true"
+                    />
+                    <p className="flex-1">
+                      This is on your wishlist (added {formatShortDate(primaryMatch.recordedAt)},
+                      priority {getPriorityConfig(primaryMatch.priority).label}
+                      {extraMatchCount > 0 ? ` · +${extraMatchCount} more` : ''}).{' '}
+                      {removeFromWishlist
+                        ? 'Saving will remove it from the wishlist.'
+                        : 'It will stay on your wishlist.'}
+                    </p>
+                  </div>
 
-                  {!isSearching && searchError && (
-                    <div className="flex items-start gap-2.5 px-4 py-3.5 text-[13px] leading-[1.45] text-ink-muted dark:text-ink-muted-dark">
-                      {!isOnline && (
-                        <WifiOff className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-                      )}
-                      <span>{searchError}</span>
-                    </div>
-                  )}
-
-                  {!isSearching && !searchError && hasSearched && suggestions.length === 0 && (
-                    <div className="px-4 py-4 text-[13px] text-ink-muted dark:text-ink-muted-dark">
-                      No results, you can still save it with this name.
-                    </div>
-                  )}
-
-                  {!isSearching &&
-                    suggestions.length > 0 &&
-                    suggestions.map((item) => (
-                      <button
-                        key={item.externalId}
-                        type="button"
-                        role="option"
-                        aria-selected={externalId === item.externalId}
-                        onClick={() => handleSelectSuggestion(item)}
-                        className="flex min-h-[60px] w-full items-center gap-3 border-b border-hairline/70 px-3.5 py-2.5 text-left transition-colors last:border-b-0 hover:bg-surface-muted/65 active:bg-surface-muted dark:border-hairline-dark/70 dark:hover:bg-surface-muted-dark/65 dark:active:bg-surface-muted-dark"
-                      >
-                        <div className="w-9 shrink-0 overflow-hidden rounded-md">
-                          {type === 'book' ? (
-                            <BookCover
-                              title={item.title}
-                              coverId={item.coverId}
-                              coverEditionKey={item.coverEditionKey}
-                              isbn={item.isbn}
-                              posterUrl={item.posterUrl}
-                              isDark={isDark}
-                              size="xs"
-                            />
-                          ) : (
-                            <PosterImage
-                              title={item.title}
-                              posterUrl={item.posterUrl}
-                              isDark={isDark}
-                              size="xs"
-                              loading="eager"
-                            />
-                          )}
-                        </div>
-                        <div className="min-w-0 flex-1">
-                          <p className="truncate text-[14px] font-medium text-ink dark:text-ink-dark">
-                            {item.title}
-                          </p>
-                          {(item.releaseYear || item.creator) && (
-                            <p className="truncate text-[12px] text-ink-muted dark:text-ink-muted-dark">
-                              {[item.releaseYear, item.creator].filter(Boolean).join(' · ')}
-                            </p>
-                          )}
-                        </div>
-                      </button>
-                    ))}
+                  <div className="flex items-center justify-between gap-3 border-t border-accent/15 pt-2 dark:border-accent-dark/20">
+                    <span className="text-[12px] font-medium text-ink dark:text-ink-dark">
+                      Remove from wishlist when saved
+                    </span>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={removeFromWishlist}
+                      aria-label="Remove from wishlist when saved"
+                      onClick={() => setRemoveFromWishlist((prev) => !prev)}
+                      className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border border-transparent transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent dark:focus-visible:outline-accent-dark ${
+                        removeFromWishlist
+                          ? 'bg-accent dark:bg-accent-dark'
+                          : 'bg-[#CFC8BC] dark:bg-[#46413A]'
+                      }`}
+                    >
+                      <span
+                        className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform ${
+                          removeFromWishlist ? 'translate-x-5' : 'translate-x-0.5'
+                        }`}
+                      />
+                    </button>
+                  </div>
                 </div>
               )}
             </div>
 
-            {/* 3. Impact rating */}
+            {/* 4. Impact rating */}
             <div className="flex flex-col gap-2">
               <label
                 htmlFor="entry-rating-input"
@@ -1089,6 +1269,18 @@ export function RecordPage({
           </div>
         </form>
       </div>
+
+      <AlreadyOnShelfDialog
+        open={pendingDuplicate !== null}
+        existingEntry={pendingDuplicate?.existing ?? null}
+        onUpdate={() => {
+          if (!pendingDuplicate) return;
+          const { existing, draft, changes } = pendingDuplicate;
+          setPendingDuplicate(null);
+          onUpdateExistingFromDuplicate(existing, draft, changes, wishlistPrefill);
+        }}
+        onCancel={() => setPendingDuplicate(null)}
+      />
 
       <ConfirmDialog
         open={discardDialogOpen}

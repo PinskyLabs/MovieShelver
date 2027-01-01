@@ -66,6 +66,7 @@ interface SettingsPageProps {
   imageVisibility: ImageVisibilitySettings;
   onSetTypeImageVisible: (type: EntryType, visible: boolean) => void;
   entryCount: number;
+  wishlistCount: number;
   missingPosterEligibleCount: number;
   simulatedDate: string | null;
   todayISO: string;
@@ -83,6 +84,7 @@ export function SettingsPage({
   imageVisibility,
   onSetTypeImageVisible,
   entryCount,
+  wishlistCount,
   missingPosterEligibleCount,
   simulatedDate,
   todayISO,
@@ -169,7 +171,7 @@ export function SettingsPage({
   return (
     <div className="flex min-h-dvh flex-col px-4 pt-[calc(env(safe-area-inset-top,0px)+1rem)] pb-safe-nav">
       <header className="pb-5">
-        <h1 className="font-display text-[26px] font-semibold tracking-tight text-ink dark:text-ink-dark">
+        <h1 className="font-display text-[42px] font-bold leading-[32px] tracking-tight text-ink dark:text-ink-dark">
           Settings
         </h1>
       </header>
@@ -177,7 +179,7 @@ export function SettingsPage({
       <div className="flex flex-col gap-7">
         {/* Appearance */}
         <section className="flex flex-col gap-3">
-          <h2 className="px-1 text-[13px] font-semibold text-ink-muted dark:text-ink-muted-dark">
+          <h2 className="px-1 text-[13px] font-bold text-ink-muted dark:text-ink-muted-dark">
             Appearance
           </h2>
           <Chips
@@ -192,7 +194,7 @@ export function SettingsPage({
 
         {/* Cover images */}
         <section className="flex flex-col gap-2.5">
-          <h2 className="px-1 text-[13px] font-semibold text-ink-muted dark:text-ink-muted-dark">
+          <h2 className="px-1 text-[13px] font-bold text-ink-muted dark:text-ink-muted-dark">
             Cover images
           </h2>
 
@@ -239,7 +241,7 @@ export function SettingsPage({
         {/* Data */}
         <section className="flex flex-col gap-2.5">
           <div className="flex items-center justify-between px-1">
-            <h2 className="text-[13px] font-semibold text-ink-muted dark:text-ink-muted-dark">
+            <h2 className="text-[13px] font-bold text-ink-muted dark:text-ink-muted-dark">
               Data
             </h2>
             <span className="text-[12px] tabular-nums text-ink-muted dark:text-ink-muted-dark">
@@ -263,7 +265,7 @@ export function SettingsPage({
                   {busyAction === 'export' ? 'Exporting backup…' : 'Export backup'}
                 </p>
                 <p className="text-[12px] text-ink-muted dark:text-ink-muted-dark">
-                  Save all entries and year notes as JSON
+                  Save all entries, wishlist items, and year notes as JSON
                 </p>
               </div>
             </button>
@@ -290,7 +292,7 @@ export function SettingsPage({
 
             <button
               type="button"
-              disabled={busyAction !== null || entryCount === 0}
+              disabled={busyAction !== null || (entryCount === 0 && wishlistCount === 0)}
               onClick={() => setDeleteStep(1)}
               className="flex min-h-[56px] w-full items-center gap-3.5 px-4 py-3 text-left transition-colors hover:bg-[#F7EAE8] active:bg-[#EFE1DF] disabled:opacity-45 dark:hover:bg-[#332321]"
             >
@@ -320,7 +322,7 @@ export function SettingsPage({
 
         {/* Developer / Testing tools */}
         <section className="flex flex-col gap-2.5">
-          <h2 className="px-1 text-[13px] font-semibold text-ink-muted dark:text-ink-muted-dark">
+          <h2 className="px-1 text-[13px] font-bold text-ink-muted dark:text-ink-muted-dark">
             Developer
           </h2>
 
@@ -485,7 +487,7 @@ export function SettingsPage({
                   {busyAction === 'sample' ? 'Loading samples…' : 'Load sample data'}
                 </p>
                 <p className="text-[12px] text-ink-muted dark:text-ink-muted-dark">
-                  Add ~40 entries across this year and past 3 years
+                  Add ~40 entries and 6 sample wishlist items
                 </p>
               </div>
             </button>
@@ -536,7 +538,7 @@ export function SettingsPage({
 
         {/* About */}
         <section className="flex flex-col gap-2.5">
-          <h2 className="px-1 text-[13px] font-semibold text-ink-muted dark:text-ink-muted-dark">
+          <h2 className="px-1 text-[13px] font-bold text-ink-muted dark:text-ink-muted-dark">
             About
           </h2>
 
@@ -563,7 +565,9 @@ export function SettingsPage({
       <ConfirmDialog
         open={deleteStep === 1}
         title="Delete all data?"
-        description={`This will remove all ${entryCount} entries and every year note from MovieShelver on this device.`}
+        description={`This will remove all ${entryCount} entries, ${wishlistCount} wishlist ${
+          wishlistCount === 1 ? 'item' : 'items'
+        }, and every year note from MovieShelver on this device.`}
         confirmLabel="Continue"
         cancelLabel="Cancel"
         destructive

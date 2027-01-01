@@ -3,6 +3,7 @@
 
 @theme {
   --font-display: "Fraunces", Georgia, "Times New Roman", serif;
+  --font-hand: "Caveat", cursive;
   --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 
   --color-accent: #3A6660;
@@ -72,6 +73,17 @@
 }
 .pb-safe-nav {
   padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 5.5rem);
+}
+
+/* Subtle notebook ruled-paper surface for Wishlist */
+.wishlist-paper {
+  background-color: #faf6ee;
+  background-position: 0 18px;
+}
+
+html.dark .wishlist-paper {
+  background-color: #171512;
+  background-position: 0 18px;
 }
 
 /* Subtle tactile keyframes */

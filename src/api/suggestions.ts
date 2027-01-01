@@ -6,7 +6,11 @@ import type {
   ProviderId,
   Suggestion,
 } from '../types';
-import { getMostRecentBookEntry } from '../db';
+import {
+  getCachedBookDetails,
+  getMostRecentBookEntry,
+  setCachedBookDetails,
+} from '../db';
 import { probeBookCover } from '../utils/bookCover';
 import {
   getOmdbDetailsByImdbId,
@@ -220,8 +224,20 @@ export async function fetchEntryDetails(
   options: FetchDetailsOptions = {}
 ): Promise<EntryDetails | null> {
   if (type === 'book') {
+    const rawKey = options.olWorkKey?.trim() || externalId.trim();
+    const normalizedWorkKey = rawKey
+      .replace(/^ol-/i, '')
+      .replace(/^\/?works\//i, '')
+      .trim();
+    const hasWorkKey = /^OL\d+W$/i.test(normalizedWorkKey);
+
+    if (hasWorkKey && !options.bypassCache) {
+      const cached = await getCachedBookDetails(normalizedWorkKey);
+      if (cached) return cached;
+    }
+
     if (typeof navigator !== 'undefined' && !navigator.onLine) return null;
-    const targetId = options.olWorkKey ? `ol-${options.olWorkKey}` : externalId;
+    const targetId = hasWorkKey ? `ol-${normalizedWorkKey}` : externalId;
     if (!targetId.trim() && !fallbackTitle?.trim()) return null;
     const item = await getOpenLibraryBookDetails(
       targetId,
@@ -229,7 +245,12 @@ export async function fetchEntryDetails(
       signal,
       options.author
     );
-    return item ? toEntryDetails(item) : null;
+    if (!item) return null;
+    const details = toEntryDetails(item);
+    if (details.olWorkKey) {
+      await setCachedBookDetails(details.olWorkKey, details);
+    }
+    return details;
   }
 
   // Movies & TV: OMDb only (check IndexedDB cache first unless bypassing)

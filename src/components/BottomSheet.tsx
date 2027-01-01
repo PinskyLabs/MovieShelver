@@ -7,6 +7,7 @@ interface BottomSheetProps {
   title?: string;
   fullHeight?: boolean;
   header?: ReactNode;
+  zIndexClass?: string;
   children: ReactNode;
 }
 
@@ -16,6 +17,7 @@ export function BottomSheet({
   title,
   fullHeight = false,
   header,
+  zIndexClass = 'z-50',
   children,
 }: BottomSheetProps) {
   useEffect(() => {
@@ -41,7 +43,7 @@ export function BottomSheet({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center"
+      className={`fixed inset-0 ${zIndexClass} flex items-end justify-center`}
       role="dialog"
       aria-modal="true"
       aria-label={title ?? 'Details'}

@@ -2,12 +2,22 @@ import Dexie, { type Table } from 'dexie';
 import type {
   BackupPayload,
   BookCoverCacheRecord,
+  BookDetailsCacheRecord,
   Entry,
   EntryDetails,
   ImportSummary,
   OmdbCacheRecord,
+  WishlistItem,
   YearNote,
 } from '../types';
+import {
+  isSameTitle,
+  normalizeImdbId as normalizeMatchImdbId,
+  normalizeOlWorkKey,
+  normalizeTitle,
+  sortEntriesMostRecent,
+  type MatchableTitle,
+} from '../utils/match';
 
 function extractImdbId(value: unknown): string | undefined {
   if (typeof value !== 'string') return undefined;
@@ -39,6 +49,8 @@ class MovieShelverDB extends Dexie {
   yearNotes!: Table<YearNote, number>;
   omdbCache!: Table<OmdbCacheRecord, string>;
   bookCoverCache!: Table<BookCoverCacheRecord, string>;
+  bookDetailsCache!: Table<BookDetailsCacheRecord, string>;
+  wishlist!: Table<WishlistItem, string>;
 
   constructor() {
     super('MovieShelverDB');
@@ -202,23 +214,77 @@ class MovieShelverDB extends Dexie {
             }
           });
       });
+
+    // Version 6: Add wishlist table without touching existing tables or data.
+    this.version(6).stores({
+      entries:
+        'id, type, consumedAt, rating, createdAt, title, externalId, imdbId, olWorkKey, needsRefresh',
+      yearNotes: 'year',
+      omdbCache: 'imdbId, cachedAt',
+      bookCoverCache: 'cacheKey, cachedAt',
+      wishlist: 'id, type, priority, recordedAt, createdAt',
+    });
+
+    // Version 7: Add optional link indexes on wishlist and bookDetailsCache table.
+    this.version(7).stores({
+      entries:
+        'id, type, consumedAt, rating, createdAt, title, externalId, imdbId, olWorkKey, needsRefresh',
+      yearNotes: 'year',
+      omdbCache: 'imdbId, cachedAt',
+      bookCoverCache: 'cacheKey, cachedAt',
+      bookDetailsCache: 'workKey, cachedAt',
+      wishlist: 'id, type, priority, recordedAt, createdAt, imdbId, olWorkKey',
+    });
+
+    // Version 8: Add indexed normalized titleKey on entries and wishlist for fast duplicate matching.
+    this.version(8)
+      .stores({
+        entries:
+          'id, type, consumedAt, rating, createdAt, title, titleKey, externalId, imdbId, olWorkKey, needsRefresh',
+        yearNotes: 'year',
+        omdbCache: 'imdbId, cachedAt',
+        bookCoverCache: 'cacheKey, cachedAt',
+        bookDetailsCache: 'workKey, cachedAt',
+        wishlist: 'id, type, priority, recordedAt, createdAt, titleKey, imdbId, olWorkKey',
+      })
+      .upgrade(async (tx) => {
+        await tx
+          .table('entries')
+          .toCollection()
+          .modify((entry: Record<string, unknown>) => {
+            entry.titleKey = normalizeTitle(typeof entry.title === 'string' ? entry.title : '');
+          });
+        await tx
+          .table('wishlist')
+          .toCollection()
+          .modify((item: Record<string, unknown>) => {
+            item.titleKey = normalizeTitle(typeof item.title === 'string' ? item.title : '');
+          });
+      });
   }
 }
 
 export const db = new MovieShelverDB();
 
 export async function saveEntry(entry: Entry): Promise<void> {
-  await db.entries.put(entry);
+  await db.entries.put({
+    ...entry,
+    titleKey: normalizeTitle(entry.title),
+  });
 }
 
 export async function updateEntryFields(
   id: string,
   patch: Partial<Entry>
 ): Promise<void> {
-  await db.entries.update(id, {
+  const nextPatch: Partial<Entry> = {
     ...patch,
     updatedAt: new Date().toISOString(),
-  });
+  };
+  if (typeof patch.title === 'string') {
+    nextPatch.titleKey = normalizeTitle(patch.title);
+  }
+  await db.entries.update(id, nextPatch);
 }
 
 export async function deleteEntry(id: string): Promise<void> {
@@ -290,6 +356,34 @@ export async function setCachedBookCoverLookup(
   }
 }
 
+export async function getCachedBookDetails(workKey: string): Promise<EntryDetails | null> {
+  const clean = workKey.trim().replace(/^ol-/i, '').replace(/^\/?works\//i, '').toLowerCase();
+  if (!clean) return null;
+  try {
+    const record = await db.bookDetailsCache.get(clean);
+    return record?.data ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export async function setCachedBookDetails(
+  workKey: string,
+  data: EntryDetails
+): Promise<void> {
+  const clean = workKey.trim().replace(/^ol-/i, '').replace(/^\/?works\//i, '').toLowerCase();
+  if (!clean) return;
+  try {
+    await db.bookDetailsCache.put({
+      workKey: clean,
+      data,
+      cachedAt: new Date().toISOString(),
+    });
+  } catch {
+    // Cache write failure should never break app flow
+  }
+}
+
 export async function getMostRecentBookEntry(): Promise<Entry | null> {
   try {
     const books = await db.entries.where('type').equals('book').toArray();
@@ -301,18 +395,109 @@ export async function getMostRecentBookEntry(): Promise<Entry | null> {
   }
 }
 
+export async function saveWishlistItem(item: WishlistItem): Promise<void> {
+  await db.wishlist.put({
+    ...item,
+    titleKey: normalizeTitle(item.title),
+  });
+}
+
+export async function updateWishlistItemFields(
+  id: string,
+  patch: Partial<WishlistItem>
+): Promise<void> {
+  const nextPatch: Partial<WishlistItem> = {
+    ...patch,
+    updatedAt: new Date().toISOString(),
+  };
+  if (typeof patch.title === 'string') {
+    nextPatch.titleKey = normalizeTitle(patch.title);
+  }
+  await db.wishlist.update(id, nextPatch);
+}
+
+export async function deleteWishlistItem(id: string): Promise<void> {
+  await db.wishlist.delete(id);
+}
+
+/**
+ * Queries recorded entries by indexed titleKey and imdbId/olWorkKey (no full table scan),
+ * returning verified matches sorted most recent first.
+ */
+export async function findMatchingEntriesInDb(
+  candidate: MatchableTitle,
+  excludeId?: string
+): Promise<Entry[]> {
+  const key = candidate.titleKey || normalizeTitle(candidate.title);
+  const imdbId =
+    candidate.type !== 'book' ? normalizeMatchImdbId(candidate.imdbId) : undefined;
+  const olWorkKey =
+    candidate.type === 'book' ? normalizeOlWorkKey(candidate.olWorkKey) : undefined;
+
+  if (!key && !imdbId && !olWorkKey) return [];
+
+  const buckets: Entry[][] = [];
+  if (key) {
+    buckets.push(await db.entries.where('titleKey').equals(key).toArray());
+  }
+  if (imdbId) {
+    buckets.push(await db.entries.where('imdbId').equalsIgnoreCase(imdbId).toArray());
+  }
+  if (olWorkKey) {
+    buckets.push(await db.entries.where('olWorkKey').equalsIgnoreCase(olWorkKey).toArray());
+  }
+
+  const seen = new Map<string, Entry>();
+  for (const list of buckets) {
+    for (const entry of list) {
+      if (entry.id === excludeId || seen.has(entry.id)) continue;
+      if (isSameTitle(candidate, entry)) {
+        seen.set(entry.id, entry);
+      }
+    }
+  }
+
+  if (seen.size === 0) return [];
+  return sortEntriesMostRecent(Array.from(seen.values()));
+}
+
+export async function saveEntryAndRemoveWishlistItems(
+  entry: Entry,
+  wishlistIds: string[]
+): Promise<void> {
+  const uniqueIds = Array.from(new Set(wishlistIds.map((id) => id.trim()).filter(Boolean)));
+  await db.transaction('rw', db.entries, db.wishlist, async () => {
+    await db.entries.put({
+      ...entry,
+      titleKey: normalizeTitle(entry.title),
+    });
+    if (uniqueIds.length > 0) {
+      await db.wishlist.bulkDelete(uniqueIds);
+    }
+  });
+}
+
+export async function saveEntryAndRemoveWishlistItem(
+  entry: Entry,
+  wishlistId: string
+): Promise<void> {
+  await saveEntryAndRemoveWishlistItems(entry, [wishlistId]);
+}
+
 export async function exportAllData(): Promise<BackupPayload> {
-  const [entries, yearNotes] = await Promise.all([
+  const [entries, yearNotes, wishlist] = await Promise.all([
     db.entries.toArray(),
     db.yearNotes.toArray(),
+    db.wishlist.toArray(),
   ]);
 
   return {
     app: 'MovieShelver',
-    version: 5,
+    version: 8,
     exportedAt: new Date().toISOString(),
     entries,
     yearNotes,
+    wishlist,
   };
 }
 
@@ -320,8 +505,10 @@ export async function importBackupData(payload: BackupPayload): Promise<ImportSu
   let entriesAdded = 0;
   let entriesSkipped = 0;
   let notesImported = 0;
+  let wishlistAdded = 0;
+  let wishlistSkipped = 0;
 
-  await db.transaction('rw', db.entries, db.yearNotes, async () => {
+  await db.transaction('rw', db.entries, db.yearNotes, db.wishlist, async () => {
     const existingIds = new Set<string>(await db.entries.toCollection().primaryKeys());
 
     const toAdd: Entry[] = [];
@@ -355,23 +542,49 @@ export async function importBackupData(payload: BackupPayload): Promise<ImportSu
     if (notesToAdd.length > 0) {
       await db.yearNotes.bulkAdd(notesToAdd);
     }
+
+    const incomingWishlist = payload.wishlist ?? [];
+    if (incomingWishlist.length > 0) {
+      const existingWishlistIds = new Set<string>(
+        await db.wishlist.toCollection().primaryKeys()
+      );
+      const wishlistToAdd: WishlistItem[] = [];
+      for (const item of incomingWishlist) {
+        if (existingWishlistIds.has(item.id)) {
+          wishlistSkipped += 1;
+          continue;
+        }
+        existingWishlistIds.add(item.id);
+        wishlistToAdd.push(item);
+        wishlistAdded += 1;
+      }
+      if (wishlistToAdd.length > 0) {
+        await db.wishlist.bulkAdd(wishlistToAdd);
+      }
+    }
   });
 
-  return { entriesAdded, entriesSkipped, notesImported };
+  return { entriesAdded, entriesSkipped, notesImported, wishlistAdded, wishlistSkipped };
 }
 
 export async function clearAllData(): Promise<void> {
   await db.transaction(
     'rw',
-    db.entries,
-    db.yearNotes,
-    db.omdbCache,
-    db.bookCoverCache,
+    [
+      db.entries,
+      db.yearNotes,
+      db.omdbCache,
+      db.bookCoverCache,
+      db.bookDetailsCache,
+      db.wishlist,
+    ],
     async () => {
       await db.entries.clear();
       await db.yearNotes.clear();
       await db.omdbCache.clear();
       await db.bookCoverCache.clear();
+      await db.bookDetailsCache.clear();
+      await db.wishlist.clear();
     }
   );
 }
@@ -380,9 +593,26 @@ export async function addSampleEntries(entries: Entry[]): Promise<number> {
   let added = 0;
   await db.transaction('rw', db.entries, async () => {
     const existingIds = new Set<string>(await db.entries.toCollection().primaryKeys());
-    const fresh = entries.filter((item) => !existingIds.has(item.id));
+    const fresh = entries
+      .filter((item) => !existingIds.has(item.id))
+      .map((item) => ({ ...item, titleKey: normalizeTitle(item.title) }));
     if (fresh.length > 0) {
       await db.entries.bulkAdd(fresh);
+      added = fresh.length;
+    }
+  });
+  return added;
+}
+
+export async function addSampleWishlistItems(items: WishlistItem[]): Promise<number> {
+  let added = 0;
+  await db.transaction('rw', db.wishlist, async () => {
+    const existingIds = new Set<string>(await db.wishlist.toCollection().primaryKeys());
+    const fresh = items
+      .filter((item) => !existingIds.has(item.id))
+      .map((item) => ({ ...item, titleKey: normalizeTitle(item.title) }));
+    if (fresh.length > 0) {
+      await db.wishlist.bulkAdd(fresh);
       added = fresh.length;
     }
   });

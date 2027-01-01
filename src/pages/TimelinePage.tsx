@@ -76,10 +76,10 @@ export function TimelinePage({
   return (
     <div className="flex min-h-dvh flex-col px-4 pt-[calc(env(safe-area-inset-top,0px)+1rem)] pb-safe-nav">
       <header className="pb-5">
-        <h1 className="font-display text-[26px] font-semibold tracking-tight text-ink dark:text-ink-dark">
+        <h1 className="font-display text-[42px] font-semibold leading-[32px] tracking-tight text-ink dark:text-ink-dark">
           Timeline
         </h1>
-        <p className="mt-1 text-[14px] text-ink-muted dark:text-ink-muted-dark">
+        <p className="mt-1 text-[14px] leading-[32px] text-ink-muted dark:text-ink-muted-dark">
           Past years, stacked by your favorites.
         </p>
       </header>

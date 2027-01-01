@@ -7,11 +7,14 @@ import type {
   Entry,
   EntrySource,
   EntryType,
+  WishlistItem,
   YearNote,
 } from '../types';
+import { DEFAULT_WISHLIST_PRIORITY_ID } from '../config';
 import { normalizeImageVisibility } from '../hooks/useImageVisibility';
 import { toLocalISODate } from './date';
 import { dedupeLanguages, isLegacyBlockedPosterUrl, normalizePosterUrl } from './format';
+import { normalizeTitle } from './match';
 
 export async function exportBackupFile(payload: BackupPayload): Promise<'shared' | 'downloaded'> {
   const json = JSON.stringify(payload, null, 2);
@@ -155,6 +158,7 @@ function normalizeEntry(raw: Entry): Entry {
     id: raw.id.trim(),
     type: raw.type,
     title: raw.title.trim(),
+    titleKey: toNonEmptyString(raw.titleKey) ?? normalizeTitle(raw.title),
     posterUrl: normalizePosterUrl(rawPoster),
     externalId,
     source,
@@ -205,6 +209,74 @@ function isValidYearNote(value: unknown): value is YearNote {
   );
 }
 
+function isValidWishlistItem(value: unknown): value is WishlistItem {
+  if (!value || typeof value !== 'object') return false;
+  const item = value as Record<string, unknown>;
+  if (typeof item.id !== 'string' || !item.id.trim()) return false;
+  if (typeof item.type !== 'string' || !VALID_TYPES.has(item.type as EntryType)) return false;
+  if (typeof item.title !== 'string' || !item.title.trim()) return false;
+  if (typeof item.recordedAt !== 'string' || !item.recordedAt.trim()) return false;
+  return true;
+}
+
+function normalizeWishlistItem(raw: WishlistItem): WishlistItem {
+  const now = new Date().toISOString();
+  const priority =
+    typeof raw.priority === 'string' && raw.priority.trim()
+      ? raw.priority.trim()
+      : DEFAULT_WISHLIST_PRIORITY_ID;
+  const rawSource = String((raw as unknown as Record<string, unknown>).source ?? '');
+  const source: EntrySource | undefined =
+    rawSource === 'omdb' || rawSource === 'openlibrary' || rawSource === 'manual'
+      ? rawSource
+      : undefined;
+  const rawLanguages = toStringArray(raw.languages);
+  const languages = rawLanguages ? dedupeLanguages(rawLanguages) : undefined;
+  const imdbId = normalizeImdbId(raw.imdbId) ?? normalizeImdbId(raw.externalId);
+  const externalId = toNonEmptyString(raw.externalId);
+  const olWorkKey = toNonEmptyString(raw.olWorkKey);
+  const rawPoster = typeof raw.posterUrl === 'string' ? raw.posterUrl : undefined;
+
+  return {
+    id: raw.id.trim(),
+    type: raw.type,
+    title: raw.title.trim(),
+    titleKey: toNonEmptyString(raw.titleKey) ?? normalizeTitle(raw.title),
+    priority,
+    recordedAt: raw.recordedAt.slice(0, 10),
+    createdAt: typeof raw.createdAt === 'string' ? raw.createdAt : now,
+    updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : now,
+    source: source ?? (imdbId ? 'omdb' : olWorkKey ? 'openlibrary' : undefined),
+    externalId: externalId ?? (imdbId ? imdbId : olWorkKey ? `ol-${olWorkKey}` : undefined),
+    posterUrl: normalizePosterUrl(rawPoster),
+    releaseYear: toNonEmptyString(raw.releaseYear),
+    creator: toNonEmptyString(raw.creator),
+    runtimeMinutes: toPositiveInt(raw.runtimeMinutes),
+    totalSeasons: toPositiveInt(raw.totalSeasons),
+    totalEpisodes: toPositiveInt(raw.totalEpisodes),
+    pageCount: toPositiveInt(raw.pageCount),
+    languages: languages && languages.length > 0 ? languages : undefined,
+    imdbId,
+    plot: toNonEmptyString(raw.plot),
+    director: toNonEmptyString(raw.director),
+    writers: toStringArray(raw.writers),
+    actors: toStringArray(raw.actors),
+    genres: toStringArray(raw.genres),
+    imdbRating: toNonEmptyString(raw.imdbRating),
+    imdbVotes: toNonEmptyString(raw.imdbVotes),
+    description: toNonEmptyString(raw.description),
+    publisher: toNonEmptyString(raw.publisher),
+    isbn: toNonEmptyString(raw.isbn),
+    coverId: toPositiveInt(raw.coverId),
+    coverEditionKey: toNonEmptyString(raw.coverEditionKey),
+    subjects: toStringArray(raw.subjects, 5),
+    olRating: toPositiveNumber(raw.olRating),
+    olRatingCount: toPositiveInt(raw.olRatingCount),
+    authors: toStringArray(raw.authors),
+    olWorkKey,
+  };
+}
+
 export function parseBackupFile(rawText: string): BackupPayload {
   let parsed: unknown;
   try {
@@ -229,6 +301,9 @@ export function parseBackupFile(rawText: string): BackupPayload {
         .map((n) => ({ year: n.year, text: n.text.trim() }))
         .filter((n) => n.text.length > 0)
     : [];
+  const wishlist = Array.isArray(obj.wishlist)
+    ? obj.wishlist.filter(isValidWishlistItem).map(normalizeWishlistItem)
+    : [];
 
   const rawSettings = obj.settings;
   let settings: BackupSettings | undefined;
@@ -245,6 +320,7 @@ export function parseBackupFile(rawText: string): BackupPayload {
     exportedAt: typeof obj.exportedAt === 'string' ? obj.exportedAt : new Date().toISOString(),
     entries,
     yearNotes,
+    wishlist,
     settings,
   };
 }

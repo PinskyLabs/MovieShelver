@@ -46,6 +46,7 @@ interface EntryDetailSheetProps {
   onDelete: (id: string) => void;
   onRefreshDetails: (entry: Entry, manual: boolean) => Promise<boolean>;
   hideImage?: boolean;
+  zIndexClass?: string;
 }
 
 export function canFetchDetails(entry: Entry): boolean {
@@ -176,6 +177,7 @@ export function EntryDetailSheet({
   onDelete,
   onRefreshDetails,
   hideImage = false,
+  zIndexClass = 'z-50',
 }: EntryDetailSheetProps) {
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -559,6 +561,7 @@ export function EntryDetailSheet({
         title={entry ? `${entry.title} details` : 'Entry details'}
         fullHeight
         header={sheetHeader}
+        zIndexClass={zIndexClass}
       >
         {entry && (
           <div className="flex flex-col gap-5 pb-4">

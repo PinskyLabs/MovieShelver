@@ -49,6 +49,17 @@ export function formatLongDate(isoDate: string): string {
   return `${day} ${month} ${year}`;
 }
 
+/**
+ * Formats an ISO date string like "12 Jan 2027" for compact tiles.
+ */
+export function formatShortDate(isoDate: string): string {
+  const date = parseISODate(isoDate);
+  const day = date.getDate();
+  const month = date.toLocaleDateString('en-GB', { month: 'short' });
+  const year = date.getFullYear();
+  return `${day} ${month} ${year}`;
+}
+
 export function isValidISODate(value: string): boolean {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const parsed = parseISODate(value);

@@ -1,4 +1,5 @@
-import type { Entry, EntryType } from '../types';
+import type { Entry, EntryType, WishlistItem } from '../types';
+import { parseISODate, toLocalISODate } from '../utils/date';
 
 interface SampleSpec {
   idSuffix: string;
@@ -1057,6 +1058,167 @@ export function buildSampleEntries(currentYear: number): Entry[] {
       olRatingCount: spec.olRatingCount,
       authors: spec.authors,
       olWorkKey: spec.olWorkKey,
+    };
+  });
+}
+
+const SAMPLE_WISHLIST_SPECS: Array<
+  Omit<WishlistItem, 'id' | 'recordedAt' | 'createdAt' | 'updatedAt'> & {
+    idSuffix: string;
+    daysAgo: number;
+  }
+> = [
+  {
+    idSuffix: 'w1',
+    daysAgo: 2,
+    type: 'movie',
+    title: 'In the Mood for Love',
+    priority: 'urgent',
+    source: 'omdb',
+    externalId: 'tt0118694',
+    imdbId: 'tt0118694',
+    releaseYear: '2000',
+    creator: 'Wong Kar-wai',
+    director: 'Wong Kar-wai',
+    writers: ['Wong Kar-wai'],
+    actors: ['Tony Leung Chiu-wai', 'Maggie Cheung', 'Ping Lam Siu'],
+    genres: ['Drama', 'Romance'],
+    runtimeMinutes: 98,
+    languages: ['Cantonese', 'Shanghainese', 'French'],
+    plot: 'Two neighbors in 1962 Hong Kong form a strong bond after both suspect extramarital activities of their spouses. However, they agree to keep their bond platonic so as not to commit similar wrongs.',
+    imdbRating: '8.1',
+    imdbVotes: '175,000',
+  },
+  {
+    idSuffix: 'w2',
+    daysAgo: 5,
+    type: 'book',
+    title: 'The Shadow of the Wind',
+    priority: 'urgent',
+    source: 'openlibrary',
+    externalId: 'ol-OL1934679W',
+    olWorkKey: 'OL1934679W',
+    releaseYear: '2001',
+    creator: 'Carlos Ruiz Zafón',
+    authors: ['Carlos Ruiz Zafón'],
+    pageCount: 487,
+    publisher: 'Penguin Press',
+    isbn: '9780143034902',
+    languages: ['English', 'Spanish'],
+    description:
+      'Barcelona, 1945: A city slowly heals in the aftermath of the Spanish Civil War, and Daniel, an antiquarian book dealer’s son, is brought to the Cemetery of Forgotten Books, where he selects a mysterious novel that draws him into a dark secret.',
+    subjects: ['Mystery', 'Historical fiction', 'Barcelona', 'Books', 'Gothic'],
+    olRating: 4.3,
+    olRatingCount: 5400,
+  },
+  {
+    idSuffix: 'w3',
+    daysAgo: 9,
+    type: 'tv',
+    title: 'Pachinko',
+    priority: 'soon',
+    source: 'omdb',
+    externalId: 'tt8888462',
+    imdbId: 'tt8888462',
+    releaseYear: '2022–',
+    creator: 'Soo Hugh',
+    writers: ['Soo Hugh'],
+    actors: ['Youn Yuh-jung', 'Lee Min-ho', 'Kim Min-ha'],
+    genres: ['Drama'],
+    totalSeasons: 2,
+    runtimeMinutes: 55,
+    languages: ['Korean', 'Japanese', 'English'],
+    plot: 'Chronicles the hopes and dreams of a Korean immigrant family across four generations as they leave their homeland in an indomitable quest to survive and thrive.',
+    imdbRating: '8.4',
+    imdbVotes: '28,000',
+  },
+  {
+    idSuffix: 'w4',
+    daysAgo: 14,
+    type: 'movie',
+    title: 'The Fall',
+    priority: 'soon',
+    source: 'omdb',
+    externalId: 'tt0460791',
+    imdbId: 'tt0460791',
+    releaseYear: '2006',
+    creator: 'Tarsem Singh',
+    director: 'Tarsem Singh',
+    writers: ['Dan Gilroy', 'Nico Soultanakis', 'Tarsem Singh'],
+    actors: ['Lee Pace', 'Catinca Untaru', 'Justine Waddell'],
+    genres: ['Adventure', 'Drama', 'Fantasy'],
+    runtimeMinutes: 117,
+    languages: ['English'],
+    plot: 'In a hospital on the outskirts of 1920s Los Angeles, an injured stuntman begins to tell a fellow patient, a little girl with a broken arm, a fantastical story of five mythical heroes.',
+    imdbRating: '7.8',
+    imdbVotes: '126,000',
+  },
+  {
+    idSuffix: 'w5',
+    daysAgo: 22,
+    type: 'tv',
+    title: 'The Americans',
+    priority: 'hold',
+    source: 'omdb',
+    externalId: 'tt2149175',
+    imdbId: 'tt2149175',
+    releaseYear: '2013–2018',
+    creator: 'Joe Weisberg',
+    writers: ['Joe Weisberg', 'Joel Fields'],
+    actors: ['Keri Russell', 'Matthew Rhys', 'Noah Emmerich'],
+    genres: ['Crime', 'Drama', 'Mystery', 'Thriller'],
+    totalSeasons: 6,
+    runtimeMinutes: 44,
+    languages: ['English', 'Russian'],
+    plot: 'At the height of the Cold War, two Russian agents pose as an average American couple living in the suburbs of Washington, D.C., while raising two unsuspecting children.',
+    imdbRating: '8.4',
+    imdbVotes: '122,000',
+  },
+  {
+    idSuffix: 'w6',
+    daysAgo: 35,
+    type: 'book',
+    title: 'One Hundred Years of Solitude',
+    priority: 'someday',
+    source: 'manual',
+  },
+  {
+    idSuffix: 'w7',
+    daysAgo: 1,
+    type: 'movie',
+    title: 'Dune: Part Two',
+    priority: 'urgent',
+    source: 'omdb',
+    externalId: 'tt15239678',
+    imdbId: 'tt15239678',
+    releaseYear: '2024',
+    creator: 'Denis Villeneuve',
+    director: 'Denis Villeneuve',
+    writers: ['Denis Villeneuve', 'Jon Spaihts'],
+    actors: ['Timothée Chalamet', 'Zendaya', 'Rebecca Ferguson'],
+    genres: ['Action', 'Adventure', 'Drama', 'Sci-Fi'],
+    runtimeMinutes: 166,
+    languages: ['English'],
+    plot: 'Paul Atreides unites with Chani and the Fremen while seeking revenge against the conspirators who destroyed his family. Facing a choice between the love of his life and the fate of the known universe, he endeavors to prevent a terrible future only he can foresee.',
+    imdbRating: '8.5',
+    imdbVotes: '590,000',
+  },
+];
+
+export function buildSampleWishlistItems(todayISO: string): WishlistItem[] {
+  const baseDate = parseISODate(todayISO);
+  return SAMPLE_WISHLIST_SPECS.map((spec, index) => {
+    const itemDate = new Date(baseDate.getTime());
+    itemDate.setDate(itemDate.getDate() - spec.daysAgo);
+    const recordedAt = toLocalISODate(itemDate);
+    const timestamp = `${recordedAt}T${String(9 + index).padStart(2, '0')}:15:00.000Z`;
+    const { idSuffix, daysAgo: _daysAgo, ...fields } = spec;
+    return {
+      ...fields,
+      id: `sample-wish-${idSuffix}`,
+      recordedAt,
+      createdAt: timestamp,
+      updatedAt: timestamp,
     };
   });
 }

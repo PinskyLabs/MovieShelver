@@ -9,6 +9,7 @@ interface ConfirmDialogProps {
   destructive?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
+  zIndexClass?: string;
 }
 
 export function ConfirmDialog({
@@ -20,6 +21,7 @@ export function ConfirmDialog({
   destructive = false,
   onConfirm,
   onCancel,
+  zIndexClass = 'z-[70]',
 }: ConfirmDialogProps) {
   useEffect(() => {
     if (!open) return;
@@ -36,7 +38,7 @@ export function ConfirmDialog({
 
   return (
     <div
-      className="fixed inset-0 z-[60] flex items-center justify-center p-5"
+      className={`fixed inset-0 ${zIndexClass} flex items-center justify-center p-5`}
       role="alertdialog"
       aria-modal="true"
       aria-labelledby="confirm-dialog-title"

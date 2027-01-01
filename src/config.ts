@@ -41,3 +41,53 @@ export const CONFIG = {
   SIMULATED_DATE_STORAGE_KEY: 'movieshelver:simulatedDate',
   IMAGE_VISIBILITY_STORAGE_KEY: 'movieshelver:imageVisibility',
 } as const;
+
+export interface WishlistPriorityConfig {
+  id: string;
+  label: string;
+  color: string;
+  darkColor: string;
+  sortOrder: number;
+}
+
+export const PRIORITIES: readonly WishlistPriorityConfig[] = [
+  {
+    id: 'urgent',
+    label: 'Urgent',
+    color: '#C2594E',
+    darkColor: '#E58A80',
+    sortOrder: 1,
+  },
+  {
+    id: 'soon',
+    label: 'Soon',
+    color: '#B87A24',
+    darkColor: '#E2AF5E',
+    sortOrder: 2,
+  },
+  {
+    id: 'hold',
+    label: 'Could be held off',
+    color: '#4E779A',
+    darkColor: '#86B0D4',
+    sortOrder: 3,
+  },
+  {
+    id: 'someday',
+    label: 'Someday',
+    color: '#5F776B',
+    darkColor: '#91AC9F',
+    sortOrder: 4,
+  },
+];
+
+export const DEFAULT_WISHLIST_PRIORITY_ID = 'soon';
+
+export function getPriorityConfig(id: string): WishlistPriorityConfig {
+  return (
+    PRIORITIES.find((p) => p.id === id) ??
+    PRIORITIES.find((p) => p.id === DEFAULT_WISHLIST_PRIORITY_ID) ??
+    PRIORITIES[0]
+  );
+}
+

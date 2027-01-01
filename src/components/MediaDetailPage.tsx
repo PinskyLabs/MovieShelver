@@ -46,6 +46,7 @@ interface MediaDetailPageProps {
   onRefreshDetails: (entry: Entry, manual: boolean) => Promise<boolean>;
   registerCloseGuard?: (guard: () => void) => void;
   hideImage?: boolean;
+  zIndexClass?: string;
 }
 
 const CLOSE_ANIMATION_MS = 240;
@@ -59,6 +60,7 @@ export function MediaDetailPage({
   onRefreshDetails,
   registerCloseGuard,
   hideImage = false,
+  zIndexClass = 'z-50',
 }: MediaDetailPageProps) {
   const [closing, setClosing] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -553,7 +555,7 @@ export function MediaDetailPage({
 
   return (
     <>
-      <div className="pointer-events-none fixed inset-0 z-50 flex justify-center">
+      <div className={`pointer-events-none fixed inset-0 ${zIndexClass} flex justify-center`}>
         <div
           ref={pageRef}
           role="dialog"
