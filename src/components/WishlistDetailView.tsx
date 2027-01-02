@@ -41,6 +41,7 @@ import { getTypeLabel } from '../utils/summary';
 import { BookCover } from './BookCover';
 import { BottomSheet } from './BottomSheet';
 import { ConfirmDialog } from './ConfirmDialog';
+import { PageHeader, useScrollShadow } from './PageHeader';
 import {
   ChipList,
   DetailSkeleton,
@@ -136,6 +137,7 @@ export function WishlistDetailView({
   const [refreshing, setRefreshing] = useState(false);
   const [fetchFailed, setFetchFailed] = useState(false);
   const [closing, setClosing] = useState(false);
+  const { scrolled: unresolvedScrolled, onScroll: onUnresolvedScroll } = useScrollShadow();
 
   const menuRef = useRef<HTMLDivElement>(null);
   const pageRef = useRef<HTMLDivElement>(null);
@@ -549,7 +551,10 @@ export function WishlistDetailView({
             }`}
             style={{ maxWidth: `${CONFIG.MAX_APP_WIDTH_PX}px` }}
           >
-            <header className="flex shrink-0 items-center justify-between border-b border-hairline px-3 pt-[calc(env(safe-area-inset-top,0px)+0.5rem)] pb-2 dark:border-hairline-dark">
+            <PageHeader
+              scrolled={unresolvedScrolled}
+              className="flex items-center justify-between px-3 pt-2 pb-2"
+            >
               <button
                 type="button"
                 onClick={requestClose}
@@ -572,9 +577,12 @@ export function WishlistDetailView({
                 </button>
                 {menuOpen && renderMenuItems()}
               </div>
-            </header>
+            </PageHeader>
 
-            <div className="flex flex-1 flex-col gap-6 overflow-y-auto px-5 pt-8 pb-[calc(env(safe-area-inset-bottom,0px)+2rem)]">
+            <div
+              onScroll={onUnresolvedScroll}
+              className="scroll-with-pinned-header flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto overscroll-y-contain px-5 pt-8 pb-2"
+            >
               <div className="flex flex-col items-start gap-4">
                 <div
                   className="flex h-24 w-20 items-center justify-center rounded-2xl shadow-[0_6px_18px_rgba(31,29,26,0.08)] dark:shadow-[0_6px_20px_rgba(0,0,0,0.4)]"
@@ -616,6 +624,11 @@ export function WishlistDetailView({
                   <span>{isUnresolvedItem(item) ? 'Link to the right title' : 'Link to a title'}</span>
                 </button>
               </div>
+              <div
+                aria-hidden="true"
+                className="shrink-0"
+                style={{ height: 'calc(env(safe-area-inset-bottom, 0px) + 2rem)' }}
+              />
             </div>
           </div>
         </div>
@@ -977,10 +990,9 @@ export function WishlistDetailView({
 
             {/* Content overlapping faded hero */}
             <div
-              className="relative z-[2] flex flex-col gap-5 px-[20px]"
+              className="relative z-[2] flex flex-col gap-5 px-[20px] pb-2"
               style={{
                 marginTop: contentOverlapCss,
-                paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 32px)',
               }}
             >
               <div className="flex flex-col items-start gap-2 text-left">
@@ -1075,6 +1087,11 @@ export function WishlistDetailView({
                   )}
                 </button>
               )}
+              <div
+                aria-hidden="true"
+                className="shrink-0"
+                style={{ height: 'calc(env(safe-area-inset-bottom, 0px) + 2rem)' }}
+              />
             </div>
           </div>
         </div>

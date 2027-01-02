@@ -816,10 +816,9 @@ export function MediaDetailPage({
 
             {/* Content overlapping the lower, faded portion of the hero */}
             <div
-              className="relative z-[2] flex flex-col gap-5 px-[20px]"
+              className="relative z-[2] flex flex-col gap-5 px-[20px] pb-2"
               style={{
                 marginTop: contentOverlapCss,
-                paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 32px)',
               }}
             >
               {/* 1, 2, 3. Title, metadata line, and My rating */}
@@ -970,6 +969,11 @@ export function MediaDetailPage({
                   )}
                 </button>
               )}
+              <div
+                aria-hidden="true"
+                className="shrink-0"
+                style={{ height: 'calc(env(safe-area-inset-bottom, 0px) + 2rem)' }}
+              />
             </div>
           </div>
         </div>

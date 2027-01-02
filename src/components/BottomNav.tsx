@@ -203,10 +203,13 @@ export function BottomNav({
   return (
     <nav
       aria-label="Primary navigation"
-      className="fixed bottom-0 left-1/2 z-30 w-full -translate-x-1/2 border-t border-hairline bg-canvas/92 backdrop-blur-md pb-safe dark:border-hairline-dark dark:bg-canvas-dark/92"
+      className="relative z-30 w-full shrink-0 border-t border-hairline bg-canvas/95 backdrop-blur-md pb-safe dark:border-hairline-dark dark:bg-canvas-dark/95"
       style={{ maxWidth: `${CONFIG.MAX_APP_WIDTH_PX}px` }}
     >
-      <div className="grid h-[64px] grid-cols-3 items-stretch px-1.5">
+      <div
+        className="grid grid-cols-3 items-stretch"
+        style={{ height: 'var(--bottom-bar-height)' }}
+      >
         {TABS.map(({ key, label, Icon }) => {
           const active = key === activeTab;
           const isWishlist = key === 'wishlist';
@@ -224,14 +227,19 @@ export function BottomNav({
               onClick={() => onChange(key)}
               aria-label={ariaLabel}
               aria-current={active ? 'page' : undefined}
-              className={`relative flex min-h-[48px] min-w-0 flex-col items-center justify-center gap-1 rounded-xl transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-[-4px] ${styles.focus}`}
+              className={`relative flex h-full w-full min-w-0 flex-col items-center justify-center transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-[-4px] ${styles.focus}`}
+              style={{ gap: 'var(--bottom-bar-gap)' }}
             >
               <span
-                className={`relative flex h-7 w-11 items-center justify-center rounded-full transition-colors duration-150 ${styles.pill}`}
+                className={`relative flex items-center justify-center rounded-full transition-colors duration-150 ${styles.pill}`}
+                style={{
+                  width: 'var(--bottom-bar-pill-width)',
+                  height: 'var(--bottom-bar-pill-height)',
+                }}
               >
                 <span className="relative inline-flex items-center justify-center">
                   <Icon
-                    className={`h-[19px] w-[19px] transition-colors duration-150 ${styles.icon}`}
+                    className={`h-[var(--bottom-bar-icon-size)] w-[var(--bottom-bar-icon-size)] transition-colors duration-150 ${styles.icon}`}
                     strokeWidth={active ? 2.2 : 1.75}
                     fill={fillIcon ? 'currentColor' : 'none'}
                     aria-hidden={true}
@@ -240,7 +248,7 @@ export function BottomNav({
                     <span
                       key={popTick}
                       aria-hidden="true"
-                      className={`pointer-events-none absolute -top-2 -right-3 inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-[var(--tab-wishlist-badge-bg)] px-1 text-[11px] font-bold leading-none tabular-nums text-white ring-2 ring-canvas dark:ring-canvas-dark ${
+                      className={`pointer-events-none absolute -top-2 -right-3.5 inline-flex h-[var(--bottom-bar-badge-size)] min-w-[var(--bottom-bar-badge-size)] items-center justify-center rounded-full bg-[var(--tab-wishlist-badge-bg)] px-1.5 text-[length:var(--bottom-bar-badge-font-size)] font-bold leading-none tabular-nums text-white ring-2 ring-canvas dark:ring-canvas-dark ${
                         popTick > 0 ? 'animate-badge-pop' : ''
                       }`}
                     >
@@ -250,7 +258,7 @@ export function BottomNav({
                 </span>
               </span>
               <span
-                className={`truncate text-[11px] leading-none whitespace-nowrap transition-colors duration-150 ${styles.label}`}
+                className={`truncate text-[length:var(--bottom-bar-label-size)] leading-none whitespace-nowrap transition-colors duration-150 ${styles.label}`}
               >
                 {label}
               </span>

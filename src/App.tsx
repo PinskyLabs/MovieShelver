@@ -334,6 +334,7 @@ export default function App() {
     current: () => {},
     wishlist: () => {},
   });
+  const tabScrollTopsRef = useRef<Partial<Record<TabKey, number>>>({});
   const bgAttemptedRef = useRef<Set<string>>(new Set());
   const metaBackfillAttemptedRef = useRef<Set<string>>(new Set());
   const wishlistBackfillAttemptedRef = useRef<Set<string>>(new Set());
@@ -1321,13 +1322,13 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-dvh w-full bg-[#EDEAE2] dark:bg-[#0B0A09]">
+    <div className="h-dvh w-full overflow-hidden bg-[#EDEAE2] dark:bg-[#0B0A09]">
       {/* Centered phone-width container for desktop preview */}
       <div
-        className="relative mx-auto min-h-dvh w-full bg-canvas text-ink shadow-[0_0_0_1px_rgba(0,0,0,0.04),0_12px_48px_rgba(0,0,0,0.08)] dark:bg-canvas-dark dark:text-ink-dark dark:shadow-[0_0_0_1px_rgba(255,255,255,0.04),0_12px_48px_rgba(0,0,0,0.5)] max-[520px]:shadow-none"
+        className="relative mx-auto flex h-dvh w-full flex-col overflow-hidden bg-canvas text-ink shadow-[0_0_0_1px_rgba(0,0,0,0.04),0_12px_48px_rgba(0,0,0,0.08)] dark:bg-canvas-dark dark:text-ink-dark dark:shadow-[0_0_0_1px_rgba(255,255,255,0.04),0_12px_48px_rgba(0,0,0,0.5)] max-[520px]:shadow-none"
         style={{ maxWidth: `${CONFIG.MAX_APP_WIDTH_PX}px` }}
       >
-        <main>
+        <main className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
           {activeTab === 'current' && (
             <ThisYearPage
               currentYear={currentYear}
@@ -1347,6 +1348,10 @@ export default function App() {
               registerSearchClear={(fn) => {
                 searchClearRefs.current.current = fn;
               }}
+              initialScrollTop={tabScrollTopsRef.current.current}
+              onScrollTopChange={(top) => {
+                tabScrollTopsRef.current.current = top;
+              }}
             />
           )}
 
@@ -1364,6 +1369,10 @@ export default function App() {
               onSearchQueryChange={(next) => setTabSearchQuery('timeline', next)}
               registerSearchClear={(fn) => {
                 searchClearRefs.current.timeline = fn;
+              }}
+              initialScrollTop={tabScrollTopsRef.current.timeline}
+              onScrollTopChange={(top) => {
+                tabScrollTopsRef.current.timeline = top;
               }}
             />
           )}
@@ -1396,6 +1405,10 @@ export default function App() {
               onSearchQueryChange={(next) => setTabSearchQuery('wishlist', next)}
               registerSearchClear={(fn) => {
                 searchClearRefs.current.wishlist = fn;
+              }}
+              initialScrollTop={tabScrollTopsRef.current.wishlist}
+              onScrollTopChange={(top) => {
+                tabScrollTopsRef.current.wishlist = top;
               }}
             />
           )}

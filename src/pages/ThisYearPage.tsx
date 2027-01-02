@@ -8,6 +8,7 @@ import { getTypeLabel } from '../utils/summary';
 import { BrandIcon } from '../components/BrandIcon';
 import { Chips, type ChipOption } from '../components/Chips';
 import { EmptyShelfIllustration } from '../components/EmptyShelfIllustration';
+import { PageHeader } from '../components/PageHeader';
 import {
   EmptySearchState,
   PULL_SEARCH_BAR_HEIGHT,
@@ -36,6 +37,8 @@ interface ThisYearPageProps {
   searchQuery: string;
   onSearchQueryChange: (next: string) => void;
   registerSearchClear?: (clearFn: () => void) => void;
+  initialScrollTop?: number;
+  onScrollTopChange?: (scrollTop: number) => void;
 }
 
 export function ThisYearPage({
@@ -54,6 +57,8 @@ export function ThisYearPage({
   searchQuery,
   onSearchQueryChange,
   registerSearchClear,
+  initialScrollTop,
+  onScrollTopChange,
 }: ThisYearPageProps) {
   const debouncedQuery = useDebouncedValue(searchQuery, 150);
   const isSearchActive = debouncedQuery.trim().length > 0;
@@ -62,6 +67,8 @@ export function ThisYearPage({
     query: searchQuery,
     onQueryChange: onSearchQueryChange,
     resetToken: 'current',
+    initialScrollTop,
+    onScrollTopChange,
   });
 
   useEffect(() => {
@@ -104,14 +111,81 @@ export function ThisYearPage({
   }, [isSearchActive, countsByType, selectedType]);
 
   return (
-    <div className="flex h-dvh flex-col pt-[env(safe-area-inset-top,0px)]">
+    <div className="relative flex h-full min-h-0 flex-1 flex-col">
+      {/* Pinned top bar: brand + year + settings gear, type chips, and sort/count row */}
+      <PageHeader
+        scrolled={!search.isSticky && search.hasScrolled}
+        className="px-4 pt-3 pb-2.5"
+      >
+        <div className="flex items-center justify-between gap-2 pb-2.5">
+          <div className="flex min-w-0 items-center gap-2">
+            <BrandIcon className="h-7 w-7 shrink-0" />
+            <h1 className="font-display truncate text-[24px] font-semibold leading-tight tracking-tight text-ink dark:text-ink-dark">
+              {CONFIG.APP_NAME}
+            </h1>
+            <span
+              className="shrink-0 whitespace-nowrap pt-0.5 text-[20px] font-medium leading-none tabular-nums text-ink-muted dark:text-ink-muted-dark"
+              title={isSimulatedDate ? 'Simulated year active' : undefined}
+            >
+              {currentYear}
+            </span>
+          </div>
+
+          <button
+            type="button"
+            onClick={onOpenSettings}
+            aria-label="Settings"
+            className="row-interactive flex shrink-0 items-center justify-center rounded-full text-ink-muted active:scale-95 dark:text-ink-muted-dark"
+            style={{
+              width: 'var(--top-bar-settings-size)',
+              height: 'var(--top-bar-settings-size)',
+              marginRight: 'calc(env(safe-area-inset-right, 0px) - 0.5rem)',
+            }}
+          >
+            <Settings
+              style={{
+                width: 'var(--top-bar-settings-icon-size)',
+                height: 'var(--top-bar-settings-icon-size)',
+              }}
+              strokeWidth={1.85}
+              aria-hidden="true"
+            />
+          </button>
+        </div>
+
+        {/* Segmented type chips */}
+        <Chips
+          options={typeOptions}
+          value={selectedType}
+          onChange={onSelectType}
+          ariaLabel="Filter by category"
+          size="lg"
+        />
+
+        {/* Sort & count row */}
+        <div className="mt-2 flex items-center justify-between px-0.5">
+          <span className="text-[13px] font-medium tabular-nums text-ink-muted dark:text-ink-muted-dark">
+            {filtered.length}{' '}
+            {isSearchActive
+              ? filtered.length === 1
+                ? 'match'
+                : 'matches'
+              : filtered.length === 1
+                ? 'entry'
+                : 'entries'}
+          </span>
+          <SortControl value={sortOption} onChange={onSortChange} />
+        </div>
+      </PageHeader>
+
+      {/* Scrollable grid area below pinned header */}
       <div
         ref={search.scrollRef}
         onScroll={search.onScroll}
-        className="flex-1 overflow-y-auto overscroll-y-contain px-4 [scroll-snap-type:y_proximity]"
+        className="scroll-with-pinned-header min-h-0 flex-1 overflow-y-auto overscroll-y-contain px-4"
       >
         <div
-          className="flex flex-col pb-safe-nav"
+          className="flex flex-col"
           style={{ minHeight: `calc(100% + ${PULL_SEARCH_BAR_HEIGHT}px)` }}
         >
           <PullDownSearchBar
@@ -122,57 +196,7 @@ export function ThisYearPage({
             controller={search}
           />
 
-          <div className="flex flex-1 snap-start flex-col pt-3">
-            {/* Single-row top bar: Brand + MovieShelver + smaller muted year | Settings gear */}
-            <header className="flex items-center justify-between gap-2 pb-3.5">
-              <div className="flex min-w-0 items-center gap-2">
-                <BrandIcon className="h-7 w-7 shrink-0" />
-                <h1 className="font-display truncate text-[24px] font-semibold leading-tight tracking-tight text-ink dark:text-ink-dark">
-                  {CONFIG.APP_NAME}
-                </h1>
-                <span
-                  className="shrink-0 pt-0.5 text-[20px] font-medium leading-none tabular-nums text-ink-muted dark:text-ink-muted-dark"
-                  title={isSimulatedDate ? 'Simulated year active' : undefined}
-                >
-                  {currentYear}
-                </span>
-              </div>
-
-              <button
-                type="button"
-                onClick={onOpenSettings}
-                aria-label="Settings"
-                className="-mr-2 flex h-12 w-12 shrink-0 items-center justify-center rounded-full text-ink-muted transition-colors hover:bg-surface-muted hover:text-ink active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent dark:text-ink-muted-dark dark:hover:bg-surface-muted-dark dark:hover:text-ink-dark dark:focus-visible:outline-accent-dark"
-              >
-                <Settings className="h-[22px] w-[22px]" strokeWidth={1.85} aria-hidden="true" />
-              </button>
-            </header>
-
-            {/* Segmented type chips */}
-            <Chips
-              options={typeOptions}
-              value={selectedType}
-              onChange={onSelectType}
-              ariaLabel="Filter by category"
-              size="lg"
-            />
-
-            {/* Sort & count row */}
-            <div className="mt-2 mb-3 flex items-center justify-between px-0.5">
-              <span className="text-[13px] font-medium tabular-nums text-ink-muted dark:text-ink-muted-dark">
-                {filtered.length}{' '}
-                {isSearchActive
-                  ? filtered.length === 1
-                    ? 'match'
-                    : 'matches'
-                  : filtered.length === 1
-                    ? 'entry'
-                    : 'entries'}
-              </span>
-              <SortControl value={sortOption} onChange={onSortChange} />
-            </div>
-
-            {/* Content */}
+          <div className="flex flex-1 flex-col pt-1">
             {isSearchActive && totalMatches === 0 ? (
               <EmptySearchState query={debouncedQuery} />
             ) : isSearchActive && otherCategoriesWithMatches.length > 0 ? (
@@ -219,19 +243,27 @@ export function ThisYearPage({
               </div>
             )}
           </div>
+
+          {/* Un-collapsible bottom spacer so the last row clears the FAB and bottom bar */}
+          <div
+            aria-hidden="true"
+            className="shrink-0"
+            style={{ height: 'var(--scroll-bottom-clearance)' }}
+          />
         </div>
       </div>
 
-      {/* Floating Action Button positioned safely inside the phone container above bottom nav */}
+      {/* Floating Action Button positioned above the non-overlapping bottom bar */}
       <div
-        className="pointer-events-none fixed bottom-[calc(env(safe-area-inset-bottom,0px)+4.95rem)] left-1/2 z-20 flex w-full -translate-x-1/2 justify-end px-4"
-        style={{ maxWidth: `${CONFIG.MAX_APP_WIDTH_PX}px` }}
+        className="pointer-events-none absolute right-0 left-0 z-20 flex w-full justify-end px-4"
+        style={{ bottom: 'var(--fab-gap)' }}
       >
         <button
           type="button"
           onClick={onAddNew}
           aria-label="Add new entry"
-          className="pointer-events-auto flex h-14 w-14 items-center justify-center rounded-[18px] bg-accent text-white shadow-[0_6px_20px_rgba(58,102,96,0.35)] transition-transform duration-150 hover:bg-accent-hover active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent dark:bg-accent-dark dark:text-[#121C1A] dark:shadow-[0_6px_22px_rgba(0,0,0,0.45)]"
+          className="pointer-events-auto flex items-center justify-center rounded-[18px] bg-accent text-white shadow-[0_6px_20px_rgba(58,102,96,0.35)] transition-transform duration-150 hover:bg-accent-hover active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent dark:bg-accent-dark dark:text-[#121C1A] dark:shadow-[0_6px_22px_rgba(0,0,0,0.45)]"
+          style={{ width: 'var(--fab-height)', height: 'var(--fab-height)' }}
         >
           <Plus className="h-6 w-6" strokeWidth={2.2} aria-hidden="true" />
         </button>

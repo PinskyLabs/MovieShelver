@@ -5,6 +5,7 @@ import type { ImageVisibilitySettings, WishlistItem } from '../types';
 import { findMatchesInIndex, matchesTitleQuery, type EntryMatchIndex } from '../utils/match';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { EmptyNotebookIllustration } from '../components/EmptyNotebookIllustration';
+import { PageHeader } from '../components/PageHeader';
 import {
   EmptySearchState,
   PULL_SEARCH_BAR_HEIGHT,
@@ -26,6 +27,8 @@ interface WishlistPageProps {
   searchQuery: string;
   onSearchQueryChange: (next: string) => void;
   registerSearchClear?: (clearFn: () => void) => void;
+  initialScrollTop?: number;
+  onScrollTopChange?: (scrollTop: number) => void;
 }
 
 export function WishlistPage({
@@ -40,6 +43,8 @@ export function WishlistPage({
   searchQuery,
   onSearchQueryChange,
   registerSearchClear,
+  initialScrollTop,
+  onScrollTopChange,
 }: WishlistPageProps) {
   const [openSwipe, setOpenSwipe] = useState<{
     id: string;
@@ -54,6 +59,8 @@ export function WishlistPage({
     query: searchQuery,
     onQueryChange: onSearchQueryChange,
     resetToken: 'wishlist',
+    initialScrollTop,
+    onScrollTopChange,
   });
 
   useEffect(() => {
@@ -79,14 +86,35 @@ export function WishlistPage({
   }, [sortedItems, isSearchActive, debouncedQuery]);
 
   return (
-    <div className="wishlist-paper flex h-dvh flex-col pt-[env(safe-area-inset-top,0px)]">
+    <div className="wishlist-paper relative flex h-full min-h-0 flex-1 flex-col">
+      {/* Pinned header with Wishlist title and Add + pill button */}
+      <PageHeader
+        scrolled={!search.isSticky && search.hasScrolled}
+        bgClassName="bg-[#faf6ee] dark:bg-[#171512]"
+        className="flex items-center justify-between gap-3 px-4 pt-4 pb-3"
+      >
+        <h1 className="font-display text-[36px] font-semibold leading-none tracking-tight text-ink dark:text-ink-dark">
+          Wishlist
+        </h1>
+
+        <button
+          type="button"
+          onClick={onAddNew}
+          className="inline-flex min-h-[44px] shrink-0 items-center gap-1 rounded-full bg-accent px-4 text-[14px] font-semibold text-white shadow-[0_3px_12px_rgba(58,102,96,0.28)] transition-transform duration-150 hover:bg-accent-hover active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent dark:bg-accent-dark dark:text-[#121C1A] dark:shadow-[0_3px_12px_rgba(0,0,0,0.4)]"
+        >
+          <span className="font-display">Add</span>
+          <Plus className="font-display h-4 w-4" strokeWidth={2.5} aria-hidden="true" />
+        </button>
+      </PageHeader>
+
+      {/* Scrollable wishlist items */}
       <div
         ref={search.scrollRef}
         onScroll={search.onScroll}
-        className="flex-1 overflow-y-auto overscroll-y-contain px-4 [scroll-snap-type:y_proximity]"
+        className="scroll-with-pinned-header min-h-0 flex-1 overflow-y-auto overscroll-y-contain px-4"
       >
         <div
-          className="flex flex-col pb-safe-nav"
+          className="flex flex-col"
           style={{ minHeight: `calc(100% + ${PULL_SEARCH_BAR_HEIGHT}px)` }}
         >
           <PullDownSearchBar
@@ -94,26 +122,11 @@ export function WishlistPage({
             onQueryChange={onSearchQueryChange}
             placeholder="Search wishlist…"
             ariaLabel="Search wishlist"
+            stickyBgClassName="bg-[#faf6ee] dark:bg-[#171512]"
             controller={search}
           />
 
-          <div className="flex flex-1 snap-start flex-col pt-4">
-            {/* Header with handwritten title and Add + pill button */}
-            <header className="flex items-center justify-between gap-3 pb-4">
-              <h1 className="font-display text-[36px] font-semibold leading-none tracking-tight text-ink dark:text-ink-dark">
-                Wishlist
-              </h1>
-
-              <button
-                type="button"
-                onClick={onAddNew}
-                className="inline-flex min-h-[44px] shrink-0 items-center gap-1 rounded-full bg-accent px-4 text-[14px] font-semibold text-white shadow-[0_3px_12px_rgba(58,102,96,0.28)] transition-transform duration-150 hover:bg-accent-hover active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent dark:bg-accent-dark dark:text-[#121C1A] dark:shadow-[0_3px_12px_rgba(0,0,0,0.4)]"
-              >
-                <span className="font-display">Add</span>
-                <Plus className="font-display h-4 w-4" strokeWidth={2.5} aria-hidden="true" />
-              </button>
-            </header>
-
+          <div className="flex flex-1 flex-col pt-2">
             {isSearchActive && visibleItems.length === 0 ? (
               <EmptySearchState query={debouncedQuery} />
             ) : sortedItems.length === 0 ? (
@@ -144,6 +157,13 @@ export function WishlistPage({
               </div>
             )}
           </div>
+
+          {/* Un-collapsible bottom spacer so the last wishlist tile clears the bottom bar */}
+          <div
+            aria-hidden="true"
+            className="shrink-0"
+            style={{ height: 'var(--scroll-bottom-clearance)' }}
+          />
         </div>
       </div>
 

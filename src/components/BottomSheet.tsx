@@ -71,8 +71,13 @@ export function BottomSheet({
 
         {header && <div className="shrink-0">{header}</div>}
 
-        <div className="flex-1 overflow-y-auto overscroll-contain px-5 pt-2 pb-[calc(env(safe-area-inset-bottom,0px)+1.75rem)]">
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain px-5 pt-2 pb-2">
           {children}
+          <div
+            aria-hidden="true"
+            className="shrink-0"
+            style={{ height: 'calc(env(safe-area-inset-bottom, 0px) + 1.75rem)' }}
+          />
         </div>
       </div>
     </div>

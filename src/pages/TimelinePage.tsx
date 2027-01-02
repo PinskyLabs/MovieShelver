@@ -5,6 +5,7 @@ import { getEntryYear } from '../utils/date';
 import { matchesTitleQuery } from '../utils/match';
 import { buildAutoYearSummary, getTypeLabel } from '../utils/summary';
 import { EmptyShelfIllustration } from '../components/EmptyShelfIllustration';
+import { PageHeader } from '../components/PageHeader';
 import { PosterStack } from '../components/PosterStack';
 import {
   EmptySearchState,
@@ -27,6 +28,8 @@ interface TimelinePageProps {
   searchQuery: string;
   onSearchQueryChange: (next: string) => void;
   registerSearchClear?: (clearFn: () => void) => void;
+  initialScrollTop?: number;
+  onScrollTopChange?: (scrollTop: number) => void;
 }
 
 interface YearBucket {
@@ -53,6 +56,8 @@ export function TimelinePage({
   searchQuery,
   onSearchQueryChange,
   registerSearchClear,
+  initialScrollTop,
+  onScrollTopChange,
 }: TimelinePageProps) {
   const [editingYear, setEditingYear] = useState<number | null>(null);
   const [draftNote, setDraftNote] = useState<string>('');
@@ -64,6 +69,8 @@ export function TimelinePage({
     query: searchQuery,
     onQueryChange: onSearchQueryChange,
     resetToken: 'timeline',
+    initialScrollTop,
+    onScrollTopChange,
   });
 
   useEffect(() => {
@@ -131,14 +138,28 @@ export function TimelinePage({
   };
 
   return (
-    <div className="flex h-dvh flex-col pt-[env(safe-area-inset-top,0px)]">
+    <div className="flex h-full min-h-0 flex-1 flex-col">
+      {/* Pinned header: Timeline title and description */}
+      <PageHeader
+        scrolled={!search.isSticky && search.hasScrolled}
+        className="px-4 pt-4 pb-3"
+      >
+        <h1 className="font-display text-[32px] font-semibold leading-[42px] tracking-tight text-ink dark:text-ink-dark">
+          Timeline
+        </h1>
+        <p className="mt-1 text-[14px] leading-[32px] text-ink-muted dark:text-ink-muted-dark">
+          Past years, stacked by your favorites.
+        </p>
+      </PageHeader>
+
+      {/* Scrollable year cards / search results */}
       <div
         ref={search.scrollRef}
         onScroll={search.onScroll}
-        className="flex-1 overflow-y-auto overscroll-y-contain px-4 [scroll-snap-type:y_proximity]"
+        className="scroll-with-pinned-header min-h-0 flex-1 overflow-y-auto overscroll-y-contain px-4"
       >
         <div
-          className="flex flex-col pb-safe-nav"
+          className="flex flex-col"
           style={{ minHeight: `calc(100% + ${PULL_SEARCH_BAR_HEIGHT}px)` }}
         >
           <PullDownSearchBar
@@ -149,16 +170,7 @@ export function TimelinePage({
             controller={search}
           />
 
-          <div className="flex flex-1 snap-start flex-col pt-4">
-            <header className="pb-5">
-              <h1 className="font-display text-[32px] font-semibold leading-[42px] tracking-tight text-ink dark:text-ink-dark">
-                Timeline
-              </h1>
-              <p className="mt-1 text-[14px] leading-[32px] text-ink-muted dark:text-ink-muted-dark">
-                Past years, stacked by your favorites.
-              </p>
-            </header>
-
+          <div className="flex flex-1 flex-col pt-2">
             {isSearchActive ? (
               searchGroups.length === 0 ? (
                 <EmptySearchState query={debouncedQuery} />
@@ -315,6 +327,13 @@ export function TimelinePage({
               </div>
             )}
           </div>
+
+          {/* Un-collapsible bottom spacer so the last year card / search tile clears the bottom bar */}
+          <div
+            aria-hidden="true"
+            className="shrink-0"
+            style={{ height: 'var(--scroll-bottom-clearance)' }}
+          />
         </div>
       </div>
     </div>

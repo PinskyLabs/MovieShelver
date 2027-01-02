@@ -37,6 +37,7 @@ import { CheckboxControl } from '../components/Checkbox';
 import { Chips, type ChipOption } from '../components/Chips';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { LanguageSelect } from '../components/LanguageSelect';
+import { PageHeader, useScrollShadow } from '../components/PageHeader';
 import { StarRatingInput } from '../components/StarRating';
 import { Switch } from '../components/Switch';
 import { TitlePicker } from '../components/TitlePicker';
@@ -130,6 +131,7 @@ export function RecordPage({
   registerCloseGuard,
 }: RecordPageProps) {
   const isEditing = editingEntry !== null;
+  const { scrolled, onScroll } = useScrollShadow();
   const isPrefillLinked = Boolean(wishlistPrefill && isWishlistItemLinked(wishlistPrefill));
   const initialLinkedSource = editingEntry ?? (isPrefillLinked ? wishlistPrefill : null);
 
@@ -880,7 +882,10 @@ export function RecordPage({
         style={{ maxWidth: `${CONFIG.MAX_APP_WIDTH_PX}px` }}
       >
         {/* Top bar */}
-        <header className="flex shrink-0 items-center justify-between border-b border-hairline px-3 pt-[calc(env(safe-area-inset-top,0px)+0.5rem)] pb-2 dark:border-hairline-dark">
+        <PageHeader
+          scrolled={scrolled}
+          className="flex items-center justify-between px-3 pt-2 pb-2"
+        >
           <button
             type="button"
             onClick={attemptClose}
@@ -895,15 +900,19 @@ export function RecordPage({
           </h1>
 
           <div className="w-[48px]" aria-hidden="true" />
-        </header>
+        </PageHeader>
 
         {/* Form content */}
         <form
           onSubmit={(e) => void handleSubmit(e)}
           noValidate
-          className="flex flex-1 flex-col overflow-y-auto overscroll-contain"
+          className="flex min-h-0 flex-1 flex-col overflow-hidden"
         >
-          <div className="flex flex-col gap-6 px-5 pt-5 pb-8">
+          <div
+            onScroll={onScroll}
+            className="scroll-with-pinned-header min-h-0 flex-1 overflow-y-auto overscroll-y-contain"
+          >
+          <div className="flex flex-col gap-6 px-5 pt-5 pb-6">
             {wishlistPrefill && wishlistBannerVisible && (
               <div
                 role="status"
@@ -1268,9 +1277,11 @@ export function RecordPage({
               />
             </div>
           </div>
+          <div aria-hidden="true" className="h-4 shrink-0" />
+          </div>
 
           {/* Sticky Save / Cancel bar */}
-          <div className="mt-auto shrink-0 border-t border-hairline bg-canvas/95 px-5 pt-3 pb-[calc(env(safe-area-inset-bottom,0px)+1rem)] backdrop-blur-sm dark:border-hairline-dark dark:bg-canvas-dark/95">
+          <div className="shrink-0 border-t border-hairline bg-canvas/95 px-5 pt-3 pb-[calc(env(safe-area-inset-bottom,0px)+1rem)] backdrop-blur-sm dark:border-hairline-dark dark:bg-canvas-dark/95">
             <div className="grid grid-cols-2 gap-3">
               <button
                 type="button"

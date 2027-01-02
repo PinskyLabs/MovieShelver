@@ -23,6 +23,7 @@ import { extractMatchYear, isWishlistItemLinked } from '../utils/match';
 import { generateId } from '../utils/uuid';
 import { Chips, type ChipOption } from './Chips';
 import { ConfirmDialog } from './ConfirmDialog';
+import { PageHeader, useScrollShadow } from './PageHeader';
 import { TitlePicker } from './TitlePicker';
 
 const TYPE_OPTIONS: readonly ChipOption<EntryType>[] = [
@@ -129,6 +130,7 @@ export function WishlistFormPage({
   registerCloseGuard,
 }: WishlistFormPageProps) {
   const isEditing = editingItem !== null;
+  const { scrolled, onScroll } = useScrollShadow();
 
   const [type, setType] = useState<EntryType>(editingItem?.type ?? 'movie');
   const [title, setTitle] = useState<string>(editingItem?.title ?? '');
@@ -492,7 +494,10 @@ export function WishlistFormPage({
         style={{ maxWidth: `${CONFIG.MAX_APP_WIDTH_PX}px` }}
       >
         {/* Top bar */}
-        <header className="flex shrink-0 items-center justify-between border-b border-hairline px-3 pt-[calc(env(safe-area-inset-top,0px)+0.5rem)] pb-2 dark:border-hairline-dark">
+        <PageHeader
+          scrolled={scrolled}
+          className="flex items-center justify-between px-3 pt-2 pb-2"
+        >
           <button
             type="button"
             onClick={attemptClose}
@@ -507,15 +512,19 @@ export function WishlistFormPage({
           </h1>
 
           <div className="w-[48px]" aria-hidden="true" />
-        </header>
+        </PageHeader>
 
         {/* Form content */}
         <form
           onSubmit={(e) => void handleSubmit(e)}
           noValidate
-          className="flex flex-1 flex-col overflow-y-auto overscroll-contain"
+          className="flex min-h-0 flex-1 flex-col overflow-hidden"
         >
-          <div className="flex flex-col gap-6 px-5 pt-5 pb-8">
+          <div
+            onScroll={onScroll}
+            className="scroll-with-pinned-header min-h-0 flex-1 overflow-y-auto overscroll-y-contain"
+          >
+          <div className="flex flex-col gap-6 px-5 pt-5 pb-6">
             {/* Prominent Record it action (edit mode only) */}
             {isEditing && editingItem && (
               <button
@@ -701,9 +710,11 @@ export function WishlistFormPage({
               </div>
             )}
           </div>
+          <div aria-hidden="true" className="h-4 shrink-0" />
+          </div>
 
           {/* Sticky Save / Cancel bar */}
-          <div className="mt-auto shrink-0 border-t border-hairline bg-canvas/95 px-5 pt-3 pb-[calc(env(safe-area-inset-bottom,0px)+1rem)] backdrop-blur-sm dark:border-hairline-dark dark:bg-canvas-dark/95">
+          <div className="shrink-0 border-t border-hairline bg-canvas/95 px-5 pt-3 pb-[calc(env(safe-area-inset-bottom,0px)+1rem)] backdrop-blur-sm dark:border-hairline-dark dark:bg-canvas-dark/95">
             <div className="grid grid-cols-2 gap-3">
               <button
                 type="button"

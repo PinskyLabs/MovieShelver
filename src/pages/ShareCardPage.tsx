@@ -11,6 +11,7 @@ import {
   type ArtworkLoadResult,
 } from '../utils/shareCard';
 import { Chips, type ChipOption } from '../components/Chips';
+import { PageHeader, useScrollShadow } from '../components/PageHeader';
 import {
   SHARE_CARD_COLORS,
   SHARE_CARD_HEIGHT,
@@ -56,6 +57,7 @@ export function ShareCardPage({
   registerCloseGuard,
 }: ShareCardPageProps) {
   const hasRemark = entry.remarks.trim().length > 0;
+  const { scrolled, onScroll } = useScrollShadow();
   const [includeRemark, setIncludeRemark] = useState(hasRemark);
   const [cardStyle, setCardStyle] = useState<ShareCardStyle>(isDark ? 'dark' : 'light');
   const [artwork, setArtwork] = useState<ArtworkLoadResult>({
@@ -209,7 +211,10 @@ export function ShareCardPage({
       style={{ maxWidth: `${CONFIG.MAX_APP_WIDTH_PX}px` }}
     >
       {/* Top bar: Back arrow | Share card | Share button */}
-      <header className="flex shrink-0 items-center justify-between gap-2 border-b border-hairline/70 bg-canvas/95 px-2.5 pt-[calc(env(safe-area-inset-top,0px)+0.5rem)] pb-2.5 backdrop-blur-md dark:border-hairline-dark/70 dark:bg-canvas-dark/95">
+      <PageHeader
+        scrolled={scrolled}
+        className="flex items-center justify-between gap-2 px-2.5 pt-2 pb-2.5"
+      >
         <button
           type="button"
           onClick={onClose}
@@ -236,10 +241,13 @@ export function ShareCardPage({
           )}
           <span>{exporting ? 'Creating…' : 'Share'}</span>
         </button>
-      </header>
+      </PageHeader>
 
       {/* Scrollable preview + controls */}
-      <div className="flex-1 overflow-y-auto overscroll-y-contain px-4 pt-4 pb-[calc(env(safe-area-inset-bottom,0px)+1.75rem)]">
+      <div
+        onScroll={onScroll}
+        className="scroll-with-pinned-header min-h-0 flex-1 overflow-y-auto overscroll-y-contain px-4 pt-4 pb-2"
+      >
         {/* Live preview rendered natively at whole-pixel width (no fractional transform scaling) */}
         <div
           ref={previewFrameRef}
@@ -296,6 +304,11 @@ export function ShareCardPage({
             />
           </div>
         </div>
+        <div
+          aria-hidden="true"
+          className="shrink-0"
+          style={{ height: 'calc(env(safe-area-inset-bottom, 0px) + 2rem)' }}
+        />
       </div>
 
       {/* Hidden unscaled 1080×1350 card for pixel-exact PNG export */}

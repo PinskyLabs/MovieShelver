@@ -74,6 +74,23 @@
     --tab-current-soft: color-mix(in srgb, var(--tab-current) 55%, transparent);
     --tab-current-bg: rgba(58, 102, 96, 0.15);
     --tab-current-bg: color-mix(in srgb, var(--tab-current) 15%, transparent);
+
+    /* Bottom navigation bar & floating-button size tokens (synced from src/config.ts) */
+    --bottom-bar-height: 84px;
+    --bottom-bar-icon-size: 30px;
+    --bottom-bar-label-size: 14px;
+    --bottom-bar-gap: 4px;
+    --bottom-bar-pill-width: 72px;
+    --bottom-bar-pill-height: 40px;
+    --bottom-bar-badge-size: 22px;
+    --bottom-bar-badge-font-size: 13px;
+    --fab-height: 56px;
+    --fab-gap: 16px;
+    --top-bar-settings-icon-size: 28px;
+    --top-bar-settings-size: 52px;
+    --scroll-bottom-gap: 24px;
+    --scroll-bottom-clearance: calc(var(--fab-height) + var(--scroll-bottom-gap) + env(safe-area-inset-bottom, 0px));
+    --scroll-bottom-clearance-plain: calc(var(--scroll-bottom-gap) + env(safe-area-inset-bottom, 0px));
   }
 
   html {
@@ -176,7 +193,12 @@
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 .pb-safe-nav {
-  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 5.5rem);
+  padding-bottom: calc(var(--bottom-bar-height) + var(--scroll-bottom-gap) + env(safe-area-inset-bottom, 0px));
+}
+
+/* Keep focused inputs visible below the pinned PageHeader when the keyboard opens */
+.scroll-with-pinned-header :is(input, textarea, select, [contenteditable="true"]) {
+  scroll-margin-top: calc(var(--pinned-header-offset, 64px) + 12px);
 }
 
 /* Shared tappable row states — momentary press, pointer-only hover, outline-only focus */

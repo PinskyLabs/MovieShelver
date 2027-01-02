@@ -31,6 +31,7 @@ import type { RecheckProgress, RecheckSummary } from '../utils/linkState';
 import { Chips, type ChipOption } from '../components/Chips';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import type { FeedbackMode } from '../components/FeedbackSheet';
+import { PageHeader, useScrollShadow } from '../components/PageHeader';
 import { PWAInstallRow } from '../components/PWAInstallRow';
 import { SwitchControl } from '../components/Switch';
 
@@ -123,6 +124,7 @@ export function SettingsPage({
   const swipeStartRef = useRef<{ x: number; y: number } | null>(null);
   const closingRef = useRef(false);
   const [closing, setClosing] = useState(false);
+  const { scrolled, onScroll } = useScrollShadow();
   const [busyAction, setBusyAction] = useState<
     'export' | 'import' | 'sample' | 'delete' | 'test' | 'fixPosters' | 'recheck' | null
   >(null);
@@ -258,7 +260,10 @@ export function SettingsPage({
       onTouchStart={handleTouchStart}
       onTouchEnd={handleTouchEnd}
     >
-      <header className="sticky top-0 z-10 flex shrink-0 items-center gap-2 border-b border-hairline/70 bg-canvas/95 px-2 pt-[calc(env(safe-area-inset-top,0px)+0.5rem)] pb-2.5 backdrop-blur-md dark:border-hairline-dark/70 dark:bg-canvas-dark/95">
+      <PageHeader
+        scrolled={scrolled}
+        className="flex items-center gap-2 px-2 pt-2 pb-2.5"
+      >
         <button
           type="button"
           onClick={requestClose}
@@ -270,9 +275,12 @@ export function SettingsPage({
         <h1 className="font-display text-[26px] font-bold leading-none tracking-tight text-ink dark:text-ink-dark">
           Settings
         </h1>
-      </header>
+      </PageHeader>
 
-      <div className="flex-1 overflow-y-auto overscroll-y-contain px-4 pt-5 pb-[calc(env(safe-area-inset-bottom,0px)+2.25rem)]">
+      <div
+        onScroll={onScroll}
+        className="scroll-with-pinned-header min-h-0 flex-1 overflow-y-auto overscroll-y-contain px-4 pt-5 pb-2"
+      >
         <div className="flex flex-col gap-7">
         {/* Appearance */}
         <section className="flex flex-col gap-3">
@@ -775,6 +783,11 @@ export function SettingsPage({
           </div>
         </section>
       </div>
+      <div
+        aria-hidden="true"
+        className="shrink-0"
+        style={{ height: 'calc(env(safe-area-inset-bottom, 0px) + 2.5rem)' }}
+      />
       </div>
 
       {/* Double confirmation for deleting all data */}

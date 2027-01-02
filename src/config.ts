@@ -49,6 +49,22 @@ export const CONFIG = {
   // Desktop preview container width
   MAX_APP_WIDTH_PX: 480,
 
+  // Bottom navigation bar & floating action button sizes (in px; synced to CSS vars at startup)
+  BOTTOM_BAR_HEIGHT: 84,
+  BOTTOM_BAR_ICON_SIZE: 30,
+  BOTTOM_BAR_LABEL_SIZE: 14,
+  BOTTOM_BAR_GAP: 4,
+  BOTTOM_BAR_PILL_WIDTH: 72,
+  BOTTOM_BAR_PILL_HEIGHT: 40,
+  BOTTOM_BAR_BADGE_SIZE: 22,
+  BOTTOM_BAR_BADGE_FONT_SIZE: 13,
+  FAB_HEIGHT: 56,
+  FAB_GAP_ABOVE_BAR: 16,
+
+  // Home top bar settings button sizes (in px; synced to CSS vars at startup)
+  TOP_BAR_SETTINGS_ICON_SIZE: 28,
+  TOP_BAR_SETTINGS_BUTTON_SIZE: 52,
+
   // Storage keys
   THEME_STORAGE_KEY: 'movieshelver:theme',
   SIMULATED_DATE_STORAGE_KEY: 'movieshelver:simulatedDate',

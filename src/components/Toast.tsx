@@ -22,7 +22,7 @@ export function Toast({ toast, onDismiss }: ToastProps) {
     <div
       role={isError ? 'alert' : 'status'}
       aria-live={isError ? 'assertive' : 'polite'}
-      className={`animate-toast-in fixed bottom-[calc(env(safe-area-inset-bottom,0px)+5.5rem)] left-1/2 z-[80] flex max-w-[calc(100vw-2rem)] items-center gap-2.5 rounded-2xl bg-[#1F1D1A] px-4 py-3 text-[13px] font-medium text-[#F7F5F0] shadow-[0_8px_24px_rgba(0,0,0,0.22)] dark:bg-[#EAE6DE] dark:text-[#1A1815] ${
+      className={`animate-toast-in fixed bottom-[calc(var(--bottom-bar-height)+env(safe-area-inset-bottom,0px)+var(--fab-gap))] left-1/2 z-[80] flex max-w-[calc(100vw-2rem)] items-center gap-2.5 rounded-2xl bg-[#1F1D1A] px-4 py-3 text-[13px] font-medium text-[#F7F5F0] shadow-[0_8px_24px_rgba(0,0,0,0.22)] dark:bg-[#EAE6DE] dark:text-[#1A1815] ${
         hasAction ? 'pointer-events-auto' : 'pointer-events-none'
       }`}
     >

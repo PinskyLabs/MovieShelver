@@ -10,6 +10,7 @@ import {
 import { Search, X } from 'lucide-react';
 
 export const PULL_SEARCH_BAR_HEIGHT = 56;
+const HEADER_SCROLL_THRESHOLD_PX = 4;
 
 export function useDebouncedValue<T>(value: T, delayMs = 150): T {
   const [debounced, setDebounced] = useState<T>(value);
@@ -34,6 +35,8 @@ interface UsePullDownSearchOptions {
   query: string;
   onQueryChange: (next: string) => void;
   resetToken?: string | number;
+  initialScrollTop?: number;
+  onScrollTopChange?: (scrollTop: number) => void;
 }
 
 export interface PullDownSearchController {
@@ -41,6 +44,8 @@ export interface PullDownSearchController {
   inputRef: RefObject<HTMLInputElement | null>;
   barRef: RefObject<HTMLDivElement | null>;
   isRevealed: boolean;
+  isSticky: boolean;
+  hasScrolled: boolean;
   onScroll: () => void;
   onFocus: () => void;
   onBlur: (event: FocusEvent<HTMLDivElement>) => void;
@@ -54,6 +59,8 @@ export function usePullDownSearch({
   query,
   onQueryChange,
   resetToken,
+  initialScrollTop,
+  onScrollTopChange,
 }: UsePullDownSearchOptions): PullDownSearchController {
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -63,8 +70,27 @@ export function usePullDownSearch({
   const isProgrammaticSnapRef = useRef(false);
   const queryRef = useRef(query);
   queryRef.current = query;
+  const initialScrollTopRef = useRef(initialScrollTop);
+  initialScrollTopRef.current = initialScrollTop;
+  const onScrollTopChangeRef = useRef(onScrollTopChange);
+  onScrollTopChangeRef.current = onScrollTopChange;
+
+  const [isFocused, setIsFocused] = useState(false);
+  const isSticky = query.trim().length > 0 || isFocused;
+  const isStickyRef = useRef(isSticky);
+  isStickyRef.current = isSticky;
 
   const [isRevealed, setIsRevealed] = useState(query.trim().length > 0);
+  const [hasScrolled, setHasScrolled] = useState(false);
+
+  const computeHasScrolled = useCallback((top: number, stickyActive: boolean) => {
+    // When the search bar is tucked away (non-sticky), scrolled content begins
+    // after PULL_SEARCH_BAR_HEIGHT; when sticky/active, scrolled results begin after 4 px.
+    const threshold = stickyActive
+      ? HEADER_SCROLL_THRESHOLD_PX
+      : PULL_SEARCH_BAR_HEIGHT + HEADER_SCROLL_THRESHOLD_PX;
+    return top > threshold;
+  }, []);
 
   const clearTimers = useCallback(() => {
     if (snapTimerRef.current !== null) {
@@ -77,104 +103,159 @@ export function usePullDownSearch({
     }
   }, []);
 
-  const snapTo = useCallback((targetTop: number, smooth: boolean) => {
-    const scroller = scrollRef.current;
-    if (!scroller) return;
-    if (Math.abs(scroller.scrollTop - targetTop) < 1) {
-      setIsRevealed(targetTop === 0);
-      return;
-    }
-    isProgrammaticSnapRef.current = true;
-    setIsRevealed(targetTop === 0);
-    scroller.scrollTo({
-      top: targetTop,
-      behavior: smooth ? 'smooth' : 'auto',
-    });
-    window.setTimeout(() => {
-      isProgrammaticSnapRef.current = false;
-    }, smooth ? 320 : 40);
-  }, []);
+  const snapTo = useCallback(
+    (targetTop: number, smooth: boolean) => {
+      const scroller = scrollRef.current;
+      if (!scroller) return;
+      if (Math.abs(scroller.scrollTop - targetTop) < 1) {
+        setIsRevealed(targetTop <= 2);
+        const nextScrolled = computeHasScrolled(scroller.scrollTop, isStickyRef.current);
+        setHasScrolled((prev) => (prev === nextScrolled ? prev : nextScrolled));
+        onScrollTopChangeRef.current?.(scroller.scrollTop);
+        return;
+      }
+      isProgrammaticSnapRef.current = true;
+      setIsRevealed(targetTop <= 2);
+      scroller.scrollTo({
+        top: targetTop,
+        behavior: smooth ? 'smooth' : 'auto',
+      });
+      onScrollTopChangeRef.current?.(targetTop);
+      window.setTimeout(() => {
+        isProgrammaticSnapRef.current = false;
+        const current = scroller.scrollTop;
+        const nextScrolled = computeHasScrolled(current, isStickyRef.current);
+        setHasScrolled((prev) => (prev === nextScrolled ? prev : nextScrolled));
+        onScrollTopChangeRef.current?.(current);
+      }, smooth ? 320 : 40);
+    },
+    [computeHasScrolled]
+  );
 
-  // Position search bar on mount and whenever resetToken (e.g. tab switch) changes:
-  // hidden if empty, visible if query is non-empty.
+  // Restore saved per-tab scroll position on mount / tab switch, or tuck search bar away
   useLayoutEffect(() => {
     clearTimers();
     const scroller = scrollRef.current;
     if (!scroller) return;
+
     const hasQuery = queryRef.current.trim().length > 0;
-    const targetTop = hasQuery ? 0 : PULL_SEARCH_BAR_HEIGHT;
+    const saved = initialScrollTopRef.current;
+    const targetTop =
+      saved !== undefined
+        ? Math.max(0, saved)
+        : hasQuery
+          ? 0
+          : PULL_SEARCH_BAR_HEIGHT;
+
     scroller.scrollTop = targetTop;
-    setIsRevealed(hasQuery);
-  }, [resetToken, clearTimers]);
+    setIsRevealed(hasQuery || targetTop <= 2);
+    setHasScrolled(computeHasScrolled(scroller.scrollTop, hasQuery));
+  }, [resetToken, clearTimers, computeHasScrolled]);
+
+  // Keep header scrolled state accurate when sticky state flips (e.g. typing/clearing)
+  useEffect(() => {
+    const scroller = scrollRef.current;
+    if (!scroller) return;
+    const nextScrolled = computeHasScrolled(scroller.scrollTop, isSticky);
+    setHasScrolled((prev) => (prev === nextScrolled ? prev : nextScrolled));
+  }, [isSticky, computeHasScrolled]);
+
+  const settleSearchBar = useCallback(() => {
+    const scroller = scrollRef.current;
+    if (!scroller || isProgrammaticSnapRef.current) return;
+
+    const top = scroller.scrollTop;
+    if (top > 0 && top < PULL_SEARCH_BAR_HEIGHT) {
+      const hasQuery = queryRef.current.trim().length > 0;
+      const hasFocus = Boolean(barRef.current?.contains(document.activeElement));
+      if (hasQuery || hasFocus || top < PULL_SEARCH_BAR_HEIGHT / 2) {
+        snapTo(0, true);
+      } else {
+        snapTo(PULL_SEARCH_BAR_HEIGHT, true);
+      }
+      return;
+    }
+
+    if (top <= 0) {
+      setIsRevealed(true);
+    } else {
+      // scrollTop >= PULL_SEARCH_BAR_HEIGHT: never pull or alter scroll position
+      setIsRevealed(false);
+    }
+  }, [snapTo]);
 
   // Listen for native scrollend when supported to settle immediately
   useEffect(() => {
     const scroller = scrollRef.current;
     if (!scroller) return undefined;
 
-    const settle = () => {
-      if (isProgrammaticSnapRef.current) return;
-      const top = scroller.scrollTop;
-      if (top > 0 && top < PULL_SEARCH_BAR_HEIGHT) {
-        if (queryRef.current.trim().length > 0) {
-          snapTo(0, true);
-        } else if (top < PULL_SEARCH_BAR_HEIGHT * 0.52) {
-          snapTo(0, true);
-        } else {
-          snapTo(PULL_SEARCH_BAR_HEIGHT, true);
-        }
-      } else if (top === 0) {
-        setIsRevealed(true);
-      } else {
-        setIsRevealed(false);
-      }
-    };
-
-    scroller.addEventListener('scrollend', settle);
+    scroller.addEventListener('scrollend', settleSearchBar);
     return () => {
-      scroller.removeEventListener('scrollend', settle);
+      scroller.removeEventListener('scrollend', settleSearchBar);
     };
-  }, [snapTo]);
+  }, [settleSearchBar]);
+
+  // Re-sync scroll container metrics when images, skeletons, or lazy lists resize
+  useEffect(() => {
+    const scroller = scrollRef.current;
+    const content = scroller?.firstElementChild;
+    if (!scroller || !content || typeof ResizeObserver === 'undefined') return undefined;
+
+    const observer = new ResizeObserver(() => {
+      // Touch scrollHeight to ensure WebView/browser recalculates max scroll extent
+      // without ever overriding the user's current scroll position.
+      void scroller.scrollHeight;
+    });
+
+    observer.observe(content);
+    return () => {
+      observer.disconnect();
+    };
+  }, [resetToken]);
 
   useEffect(() => clearTimers, [clearTimers]);
 
   const onScroll = useCallback(() => {
     const scroller = scrollRef.current;
-    if (!scroller || isProgrammaticSnapRef.current) return;
+    if (!scroller) return;
+
+    const currentTop = scroller.scrollTop;
+    onScrollTopChangeRef.current?.(currentTop);
+
+    const nextScrolled = computeHasScrolled(currentTop, isStickyRef.current);
+    setHasScrolled((prev) => (prev === nextScrolled ? prev : nextScrolled));
+
+    if (isProgrammaticSnapRef.current) return;
 
     if (snapTimerRef.current !== null) {
       window.clearTimeout(snapTimerRef.current);
     }
 
-    const currentTop = scroller.scrollTop;
     if (currentTop <= 2) {
       setIsRevealed(true);
     } else if (currentTop >= PULL_SEARCH_BAR_HEIGHT - 2) {
       setIsRevealed(false);
     }
 
-    // Fallback settle timer for browsers without scrollend (e.g. Safari/older WebView)
+    // Fallback settle timer (~120 ms) for browsers without scrollend (e.g. Safari/older WebView)
     snapTimerRef.current = window.setTimeout(() => {
       snapTimerRef.current = null;
-      const top = scroller.scrollTop;
-      if (top > 0 && top < PULL_SEARCH_BAR_HEIGHT) {
-        if (queryRef.current.trim().length > 0) {
-          snapTo(0, true);
-        } else if (top < PULL_SEARCH_BAR_HEIGHT * 0.52) {
-          snapTo(0, true);
-        } else {
-          snapTo(PULL_SEARCH_BAR_HEIGHT, true);
-        }
-      }
-    }, 140);
-  }, [snapTo]);
+      settleSearchBar();
+    }, 120);
+  }, [computeHasScrolled, settleSearchBar]);
 
   const onFocus = useCallback(() => {
     if (blurTimerRef.current !== null) {
       window.clearTimeout(blurTimerRef.current);
       blurTimerRef.current = null;
     }
-    snapTo(0, true);
+    setIsFocused(true);
+    // Only pull to top when the search bar was partially/fully tucked at the top;
+    // when editing a sticky search bar mid-list, keep the user's scroll position.
+    const scroller = scrollRef.current;
+    if (scroller && scroller.scrollTop < PULL_SEARCH_BAR_HEIGHT) {
+      snapTo(0, true);
+    }
   }, [snapTo]);
 
   const onBlur = useCallback(
@@ -189,8 +270,12 @@ export function usePullDownSearch({
       blurTimerRef.current = window.setTimeout(() => {
         blurTimerRef.current = null;
         if (barRef.current?.contains(document.activeElement)) return;
+        setIsFocused(false);
         if (queryRef.current.trim().length === 0) {
-          snapTo(PULL_SEARCH_BAR_HEIGHT, true);
+          const scroller = scrollRef.current;
+          if (scroller && scroller.scrollTop < PULL_SEARCH_BAR_HEIGHT) {
+            snapTo(PULL_SEARCH_BAR_HEIGHT, true);
+          }
         }
       }, 90);
     },
@@ -206,6 +291,7 @@ export function usePullDownSearch({
 
   const clearAndHide = useCallback(() => {
     clearTimers();
+    setIsFocused(false);
     onQueryChange('');
     inputRef.current?.blur();
     snapTo(PULL_SEARCH_BAR_HEIGHT, true);
@@ -216,6 +302,7 @@ export function usePullDownSearch({
   }, [clearAndHide]);
 
   const revealAndFocus = useCallback(() => {
+    setIsFocused(true);
     snapTo(0, true);
     window.setTimeout(() => {
       inputRef.current?.focus();
@@ -227,6 +314,8 @@ export function usePullDownSearch({
     inputRef,
     barRef,
     isRevealed,
+    isSticky,
+    hasScrolled,
     onScroll,
     onFocus,
     onBlur,
@@ -243,6 +332,7 @@ interface PullDownSearchBarProps {
   placeholder?: string;
   ariaLabel?: string;
   controller: PullDownSearchController;
+  stickyBgClassName?: string;
   className?: string;
 }
 
@@ -252,13 +342,18 @@ export function PullDownSearchBar({
   placeholder = 'Search titles…',
   ariaLabel = 'Search titles',
   controller,
+  stickyBgClassName = 'bg-canvas dark:bg-canvas-dark',
   className = '',
 }: PullDownSearchBarProps) {
+  const stickyClasses = controller.isSticky
+    ? `sticky top-0 z-10 -mx-4 px-4 ${stickyBgClassName}`
+    : 'relative';
+
   return (
     <div
       ref={controller.barRef}
       onBlur={controller.onBlur}
-      className={`flex h-[56px] shrink-0 snap-start items-center gap-2 pt-[calc(env(safe-area-inset-top,0px)*0)] ${className}`}
+      className={`flex h-[56px] shrink-0 items-center gap-2 ${stickyClasses} ${className}`}
       style={{ height: `${PULL_SEARCH_BAR_HEIGHT}px` }}
     >
       <div
@@ -313,6 +408,23 @@ export function PullDownSearchBar({
       >
         Cancel
       </button>
+
+      {controller.isSticky && (
+        <>
+          <div
+            aria-hidden="true"
+            className={`pointer-events-none absolute inset-x-0 bottom-0 h-px bg-hairline transition-opacity duration-150 dark:bg-hairline-dark ${
+              controller.hasScrolled ? 'opacity-100' : 'opacity-0'
+            }`}
+          />
+          <div
+            aria-hidden="true"
+            className={`pointer-events-none absolute inset-x-0 bottom-0 h-2 shadow-[0_2px_6px_rgba(31,29,26,0.06)] transition-opacity duration-150 dark:shadow-[0_2px_8px_rgba(0,0,0,0.4)] ${
+              controller.hasScrolled ? 'opacity-100' : 'opacity-0'
+            }`}
+          />
+        </>
+      )}
     </div>
   );
 }
