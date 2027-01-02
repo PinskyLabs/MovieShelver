@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
-  Check,
   Heart,
   History,
   Loader2,
@@ -34,10 +33,12 @@ import {
 import { getRewatchableLabel } from '../utils/summary';
 import { generateId } from '../utils/uuid';
 import { AlreadyOnShelfDialog } from '../components/AlreadyOnShelfDialog';
+import { CheckboxControl } from '../components/Checkbox';
 import { Chips, type ChipOption } from '../components/Chips';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { LanguageSelect } from '../components/LanguageSelect';
 import { StarRatingInput } from '../components/StarRating';
+import { Switch } from '../components/Switch';
 import { TitlePicker } from '../components/TitlePicker';
 
 const TYPE_OPTIONS: readonly ChipOption<EntryType>[] = [
@@ -1085,28 +1086,16 @@ export function RecordPage({
                     </p>
                   </div>
 
-                  <div className="flex items-center justify-between gap-3 border-t border-accent/15 pt-2 dark:border-accent-dark/20">
+                  <div className="flex items-center justify-between gap-3 border-t border-accent/15 pt-1 dark:border-accent-dark/20">
                     <span className="text-[12px] font-medium text-ink dark:text-ink-dark">
                       Remove from wishlist when saved
                     </span>
-                    <button
-                      type="button"
-                      role="switch"
-                      aria-checked={removeFromWishlist}
-                      aria-label="Remove from wishlist when saved"
-                      onClick={() => setRemoveFromWishlist((prev) => !prev)}
-                      className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border border-transparent transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent dark:focus-visible:outline-accent-dark ${
-                        removeFromWishlist
-                          ? 'bg-accent dark:bg-accent-dark'
-                          : 'bg-[#CFC8BC] dark:bg-[#46413A]'
-                      }`}
-                    >
-                      <span
-                        className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform ${
-                          removeFromWishlist ? 'translate-x-5' : 'translate-x-0.5'
-                        }`}
-                      />
-                    </button>
+                    <Switch
+                      checked={removeFromWishlist}
+                      onChange={setRemoveFromWishlist}
+                      ariaLabel="Remove from wishlist when saved"
+                      className="-mr-2"
+                    />
                   </div>
                 </div>
               )}
@@ -1143,20 +1132,12 @@ export function RecordPage({
               role="checkbox"
               aria-checked={rewatchable}
               onClick={() => setRewatchable((prev) => !prev)}
-              className="flex min-h-[54px] w-full items-center justify-between rounded-2xl border border-hairline bg-surface px-4 text-left transition-colors active:scale-[0.99] dark:border-hairline-dark dark:bg-surface-dark"
+              className="group row-interactive flex min-h-[54px] w-full items-center justify-between rounded-2xl border border-hairline bg-surface px-4 text-left active:scale-[0.99] dark:border-hairline-dark dark:bg-surface-dark"
             >
               <span className="text-[15px] font-medium text-ink dark:text-ink-dark">
                 {getRewatchableLabel(type, true)}
               </span>
-              <span
-                className={`flex h-6 w-6 items-center justify-center rounded-lg border transition-colors ${
-                  rewatchable
-                    ? 'border-accent bg-accent text-white dark:border-accent-dark dark:bg-accent-dark dark:text-[#121C1A]'
-                    : 'border-[#C9C2B6] bg-transparent dark:border-[#4A443C]'
-                }`}
-              >
-                {rewatchable && <Check className="h-4 w-4" strokeWidth={2.8} aria-hidden="true" />}
-              </span>
+              <CheckboxControl checked={rewatchable} />
             </button>
 
             {/* 6. Watched in / Read in (language) */}

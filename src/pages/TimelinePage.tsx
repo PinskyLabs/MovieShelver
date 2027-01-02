@@ -270,7 +270,7 @@ export function TimelinePage({
                           <button
                             type="button"
                             onClick={() => startEditingNote(bucket.year, customNote)}
-                            className="group -mx-2 inline-flex min-h-[40px] max-w-full items-center gap-2 rounded-xl px-2 py-1 text-left text-[14px] leading-[1.45] text-ink-muted transition-colors hover:bg-surface-muted/70 hover:text-ink dark:text-ink-muted-dark dark:hover:bg-surface-muted-dark/60 dark:hover:text-ink-dark"
+                            className="group row-interactive -mx-2 inline-flex min-h-[40px] max-w-full items-center gap-2 rounded-xl px-2 py-1 text-left text-[14px] leading-[1.45] text-ink-muted hover:text-ink dark:text-ink-muted-dark dark:hover:text-ink-dark"
                             aria-label={`Edit note for ${bucket.year}`}
                           >
                             <span className="break-words">{customNote || autoSummary}</span>

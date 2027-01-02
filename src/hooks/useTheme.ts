@@ -24,7 +24,9 @@ function resolveIsDark(mode: ThemeMode): boolean {
 }
 
 function applyThemeToDOM(isDark: boolean): void {
-  document.documentElement.classList.toggle('dark', isDark);
+  const root = document.documentElement;
+  root.classList.toggle('dark', isDark);
+  root.style.colorScheme = isDark ? 'dark' : 'light';
 
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) {
@@ -65,8 +67,27 @@ export function useTheme() {
 
     const media = window.matchMedia('(prefers-color-scheme: dark)');
     const handleChange = () => apply();
-    media.addEventListener('change', handleChange);
-    return () => media.removeEventListener('change', handleChange);
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        apply();
+      }
+    };
+
+    if (typeof media.addEventListener === 'function') {
+      media.addEventListener('change', handleChange);
+    } else if (typeof media.addListener === 'function') {
+      media.addListener(handleChange);
+    }
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+
+    return () => {
+      if (typeof media.removeEventListener === 'function') {
+        media.removeEventListener('change', handleChange);
+      } else if (typeof media.removeListener === 'function') {
+        media.removeListener(handleChange);
+      }
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
   }, [theme]);
 
   return { theme, setTheme, isDark };

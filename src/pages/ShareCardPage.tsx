@@ -18,6 +18,7 @@ import {
   ShareCard,
   type ShareCardStyle,
 } from '../components/ShareCard';
+import { SwitchControl } from '../components/Switch';
 import type { ToastState } from '../components/Toast';
 
 interface ShareCardPageProps {
@@ -273,25 +274,12 @@ export function ShareCardPage({
               role="switch"
               aria-checked={includeRemark}
               onClick={() => setIncludeRemark((prev) => !prev)}
-              className="flex min-h-[54px] w-full items-center justify-between gap-3 rounded-[16px] border border-hairline bg-surface px-4 py-2.5 text-left transition-colors hover:bg-surface-muted/50 dark:border-hairline-dark dark:bg-surface-dark dark:hover:bg-surface-muted-dark/50"
+              className="group row-interactive flex min-h-[54px] w-full items-center justify-between gap-3 rounded-[16px] border border-hairline bg-surface px-4 py-2.5 text-left dark:border-hairline-dark dark:bg-surface-dark"
             >
               <span className="text-[14px] font-medium text-ink dark:text-ink-dark">
                 Include my remark
               </span>
-              <span
-                aria-hidden="true"
-                className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors duration-200 ${
-                  includeRemark
-                    ? 'bg-accent dark:bg-accent-dark'
-                    : 'bg-[#D5CFC4] dark:bg-[#3A352E]'
-                }`}
-              >
-                <span
-                  className={`inline-block h-5 w-5 rounded-full bg-white shadow-sm transition-transform duration-200 ${
-                    includeRemark ? 'translate-x-6' : 'translate-x-1'
-                  }`}
-                />
-              </span>
+              <SwitchControl checked={includeRemark} />
             </button>
           )}
 

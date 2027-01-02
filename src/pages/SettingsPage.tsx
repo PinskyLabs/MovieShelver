@@ -32,6 +32,7 @@ import { Chips, type ChipOption } from '../components/Chips';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import type { FeedbackMode } from '../components/FeedbackSheet';
 import { PWAInstallRow } from '../components/PWAInstallRow';
+import { SwitchControl } from '../components/Switch';
 
 const THEME_OPTIONS: readonly ChipOption<ThemeMode>[] = [
   { value: 'system', label: 'System' },
@@ -291,7 +292,7 @@ export function SettingsPage({
               role="switch"
               aria-checked={showWishlistCount}
               onClick={() => onSetShowWishlistCount(!showWishlistCount)}
-              className="flex min-h-[56px] w-full items-center gap-3.5 px-4 py-3 text-left transition-colors hover:bg-surface-muted/55 active:bg-surface-muted dark:hover:bg-surface-muted-dark/55"
+              className="group row-interactive flex min-h-[56px] w-full items-center gap-3.5 px-4 py-3 text-left"
             >
               <div className="min-w-0 flex-1">
                 <p className="text-[15px] font-medium text-ink dark:text-ink-dark">
@@ -301,20 +302,7 @@ export function SettingsPage({
                   Show the number of wishlisted titles on the heart icon
                 </p>
               </div>
-              <span
-                aria-hidden="true"
-                className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors duration-200 ${
-                  showWishlistCount
-                    ? 'bg-accent dark:bg-accent-dark'
-                    : 'bg-[#D5CFC4] dark:bg-[#3A352E]'
-                }`}
-              >
-                <span
-                  className={`inline-block h-5 w-5 rounded-full bg-white shadow-sm transition-transform duration-200 ${
-                    showWishlistCount ? 'translate-x-6' : 'translate-x-1'
-                  }`}
-                />
-              </span>
+              <SwitchControl checked={showWishlistCount} />
             </button>
           </div>
           <PWAInstallRow />
@@ -336,7 +324,7 @@ export function SettingsPage({
                   role="switch"
                   aria-checked={checked}
                   onClick={() => onSetTypeImageVisible(item.type, !checked)}
-                  className="flex min-h-[56px] w-full items-center gap-3.5 px-4 py-3 text-left transition-colors hover:bg-surface-muted/55 active:bg-surface-muted dark:hover:bg-surface-muted-dark/55"
+                  className="group row-interactive flex min-h-[56px] w-full items-center gap-3.5 px-4 py-3 text-left"
                 >
                   <div className="min-w-0 flex-1">
                     <p className="text-[15px] font-medium text-ink dark:text-ink-dark">
@@ -346,20 +334,7 @@ export function SettingsPage({
                       {item.helper}
                     </p>
                   </div>
-                  <span
-                    aria-hidden="true"
-                    className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors duration-200 ${
-                      checked
-                        ? 'bg-accent dark:bg-accent-dark'
-                        : 'bg-[#D5CFC4] dark:bg-[#3A352E]'
-                    }`}
-                  >
-                    <span
-                      className={`inline-block h-5 w-5 rounded-full bg-white shadow-sm transition-transform duration-200 ${
-                        checked ? 'translate-x-6' : 'translate-x-1'
-                      }`}
-                    />
-                  </span>
+                  <SwitchControl checked={checked} />
                 </button>
               );
             })}
@@ -382,7 +357,7 @@ export function SettingsPage({
               type="button"
               disabled={busyAction !== null}
               onClick={() => void handleExportClick()}
-              className="flex min-h-[56px] w-full items-center gap-3.5 px-4 py-3 text-left transition-colors hover:bg-surface-muted/55 active:bg-surface-muted disabled:opacity-60 dark:hover:bg-surface-muted-dark/55"
+              className="row-interactive flex min-h-[56px] w-full items-center gap-3.5 px-4 py-3 text-left disabled:opacity-60"
             >
               <Download
                 className="h-[18px] w-[18px] shrink-0 text-accent dark:text-accent-dark"
@@ -402,7 +377,7 @@ export function SettingsPage({
               type="button"
               disabled={busyAction !== null}
               onClick={() => fileInputRef.current?.click()}
-              className="flex min-h-[56px] w-full items-center gap-3.5 px-4 py-3 text-left transition-colors hover:bg-surface-muted/55 active:bg-surface-muted disabled:opacity-60 dark:hover:bg-surface-muted-dark/55"
+              className="row-interactive flex min-h-[56px] w-full items-center gap-3.5 px-4 py-3 text-left disabled:opacity-60"
             >
               <Upload
                 className="h-[18px] w-[18px] shrink-0 text-accent dark:text-accent-dark"
@@ -422,7 +397,7 @@ export function SettingsPage({
               type="button"
               disabled={busyAction !== null || (entryCount === 0 && wishlistCount === 0)}
               onClick={() => setDeleteStep(1)}
-              className="flex min-h-[56px] w-full items-center gap-3.5 px-4 py-3 text-left transition-colors hover:bg-[#F7EAE8] active:bg-[#EFE1DF] disabled:opacity-45 dark:hover:bg-[#332321]"
+              className="row-interactive-danger flex min-h-[56px] w-full items-center gap-3.5 px-4 py-3 text-left disabled:opacity-45"
             >
               <Trash2
                 className="h-[18px] w-[18px] shrink-0 text-[#A63D34] dark:text-[#E68A82]"
@@ -477,7 +452,7 @@ export function SettingsPage({
                 type="button"
                 disabled={busyAction !== null}
                 onClick={() => void handleRunTests()}
-                className="flex min-h-[56px] w-full items-center gap-3.5 px-4 py-3 text-left transition-colors hover:bg-surface-muted/55 active:bg-surface-muted disabled:opacity-60 dark:hover:bg-surface-muted-dark/55"
+                className="row-interactive flex min-h-[56px] w-full items-center gap-3.5 px-4 py-3 text-left disabled:opacity-60"
               >
                 {busyAction === 'test' ? (
                   <Loader2
@@ -544,7 +519,7 @@ export function SettingsPage({
                 type="button"
                 disabled={busyAction !== null || missingPosterEligibleCount === 0}
                 onClick={() => void handleFixPosters()}
-                className="flex min-h-[56px] w-full items-center gap-3.5 px-4 py-3 text-left transition-colors hover:bg-surface-muted/55 active:bg-surface-muted disabled:opacity-45 dark:hover:bg-surface-muted-dark/55"
+                className="row-interactive flex min-h-[56px] w-full items-center gap-3.5 px-4 py-3 text-left disabled:opacity-45"
               >
                 {busyAction === 'fixPosters' ? (
                   <Loader2
@@ -605,7 +580,7 @@ export function SettingsPage({
                 type="button"
                 disabled={busyAction !== null}
                 onClick={() => void handleRecheckDetails()}
-                className="flex min-h-[56px] w-full items-center gap-3.5 px-4 py-3 text-left transition-colors hover:bg-surface-muted/55 active:bg-surface-muted disabled:opacity-45 dark:hover:bg-surface-muted-dark/55"
+                className="row-interactive flex min-h-[56px] w-full items-center gap-3.5 px-4 py-3 text-left disabled:opacity-45"
               >
                 {busyAction === 'recheck' ? (
                   <Loader2
@@ -663,7 +638,7 @@ export function SettingsPage({
               type="button"
               disabled={busyAction !== null}
               onClick={() => void handleLoadSample()}
-              className="flex min-h-[56px] w-full items-center gap-3.5 px-4 py-3 text-left transition-colors hover:bg-surface-muted/55 active:bg-surface-muted disabled:opacity-60 dark:hover:bg-surface-muted-dark/55"
+              className="row-interactive flex min-h-[56px] w-full items-center gap-3.5 px-4 py-3 text-left disabled:opacity-60"
             >
               <BookPlus
                 className="h-[18px] w-[18px] shrink-0 text-accent dark:text-accent-dark"
@@ -757,7 +732,7 @@ export function SettingsPage({
             <button
               type="button"
               onClick={() => onOpenFeedback('bug')}
-              className="flex min-h-[60px] w-full items-center gap-3.5 rounded-[20px] bg-surface px-4 py-3 text-left shadow-[0_1px_4px_rgba(31,29,26,0.04)] transition-colors hover:bg-surface-muted/55 active:bg-surface-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent dark:bg-surface-dark dark:hover:bg-surface-muted-dark/55 dark:focus-visible:outline-accent-dark"
+              className="row-interactive flex min-h-[60px] w-full items-center gap-3.5 rounded-[20px] bg-surface px-4 py-3 text-left shadow-[0_1px_4px_rgba(31,29,26,0.04)] dark:bg-surface-dark"
             >
               <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-accent dark:bg-accent-dark-soft dark:text-accent-dark">
                 <Bug className="h-[19px] w-[19px]" strokeWidth={1.9} aria-hidden="true" />
@@ -779,7 +754,7 @@ export function SettingsPage({
             <button
               type="button"
               onClick={() => onOpenFeedback('idea')}
-              className="flex min-h-[60px] w-full items-center gap-3.5 rounded-[20px] bg-surface px-4 py-3 text-left shadow-[0_1px_4px_rgba(31,29,26,0.04)] transition-colors hover:bg-surface-muted/55 active:bg-surface-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent dark:bg-surface-dark dark:hover:bg-surface-muted-dark/55 dark:focus-visible:outline-accent-dark"
+              className="row-interactive flex min-h-[60px] w-full items-center gap-3.5 rounded-[20px] bg-surface px-4 py-3 text-left shadow-[0_1px_4px_rgba(31,29,26,0.04)] dark:bg-surface-dark"
             >
               <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-accent dark:bg-accent-dark-soft dark:text-accent-dark">
                 <Lightbulb className="h-[19px] w-[19px]" strokeWidth={1.9} aria-hidden="true" />

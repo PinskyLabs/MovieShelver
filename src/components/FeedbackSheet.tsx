@@ -4,6 +4,7 @@ import { AlertCircle, CheckCircle2, Loader2, X } from 'lucide-react';
 import { CONFIG } from '../config';
 import type { ThemeMode } from '../types';
 import { BottomSheet } from './BottomSheet';
+import { SwitchControl } from './Switch';
 
 export type FeedbackMode = 'bug' | 'idea';
 
@@ -429,7 +430,7 @@ export function FeedbackSheet({ mode, theme, todayISO, onClose }: FeedbackSheetP
               aria-checked={includeDeviceInfo}
               onClick={() => setIncludeDeviceInfo((prev) => !prev)}
               disabled={status === 'sending'}
-              className="flex min-h-[52px] w-full items-center gap-3 rounded-xl border border-hairline bg-canvas px-3.5 py-2.5 text-left transition-colors hover:bg-surface-muted/50 disabled:opacity-60 dark:border-hairline-dark dark:bg-canvas-dark dark:hover:bg-surface-muted-dark/50"
+              className="group row-interactive flex min-h-[52px] w-full items-center gap-3 rounded-xl border border-hairline bg-canvas px-3.5 py-2.5 text-left disabled:opacity-60 dark:border-hairline-dark dark:bg-canvas-dark"
             >
               <div className="min-w-0 flex-1">
                 <p className="text-[14px] font-medium text-ink dark:text-ink-dark">
@@ -439,20 +440,7 @@ export function FeedbackSheet({ mode, theme, todayISO, onClose }: FeedbackSheetP
                   Version, platform, screen size, theme & date only
                 </p>
               </div>
-              <span
-                aria-hidden="true"
-                className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors duration-200 ${
-                  includeDeviceInfo
-                    ? 'bg-accent dark:bg-accent-dark'
-                    : 'bg-[#D5CFC4] dark:bg-[#3A352E]'
-                }`}
-              >
-                <span
-                  className={`inline-block h-5 w-5 rounded-full bg-white shadow-sm transition-transform duration-200 ${
-                    includeDeviceInfo ? 'translate-x-6' : 'translate-x-1'
-                  }`}
-                />
-              </span>
+              <SwitchControl checked={includeDeviceInfo} />
             </button>
           )}
 

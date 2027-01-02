@@ -640,7 +640,7 @@ export function MediaDetailPage({
                         setMenuOpen(false);
                         onShareCard(entry);
                       }}
-                      className="flex min-h-[44px] w-full items-center gap-3 px-4 text-left text-[14px] font-medium text-ink transition-colors hover:bg-surface-muted dark:text-ink-dark dark:hover:bg-surface-muted-dark"
+                      className="row-interactive flex min-h-[44px] w-full items-center gap-3 px-4 text-left text-[14px] font-medium text-ink dark:text-ink-dark"
                     >
                       <Share2 className="h-4 w-4 shrink-0 text-accent dark:text-accent-dark" aria-hidden="true" />
                       <span>Share as card</span>
@@ -653,7 +653,7 @@ export function MediaDetailPage({
                       setMenuOpen(false);
                       onEdit(entry);
                     }}
-                    className="flex min-h-[44px] w-full items-center gap-3 px-4 text-left text-[14px] font-medium text-ink transition-colors hover:bg-surface-muted dark:text-ink-dark dark:hover:bg-surface-muted-dark"
+                    className="row-interactive flex min-h-[44px] w-full items-center gap-3 px-4 text-left text-[14px] font-medium text-ink dark:text-ink-dark"
                   >
                     <Pencil className="h-4 w-4 shrink-0 text-accent dark:text-accent-dark" aria-hidden="true" />
                     <span>Edit</span>
@@ -664,7 +664,7 @@ export function MediaDetailPage({
                       role="menuitem"
                       disabled={refreshing}
                       onClick={() => void handleRefresh(true)}
-                      className="flex min-h-[44px] w-full items-center gap-3 px-4 text-left text-[14px] font-medium text-ink transition-colors hover:bg-surface-muted disabled:opacity-50 dark:text-ink-dark dark:hover:bg-surface-muted-dark"
+                      className="row-interactive flex min-h-[44px] w-full items-center gap-3 px-4 text-left text-[14px] font-medium text-ink disabled:opacity-50 dark:text-ink-dark"
                     >
                       <RefreshCw
                         className={`h-4 w-4 shrink-0 text-accent dark:text-accent-dark ${
@@ -683,7 +683,7 @@ export function MediaDetailPage({
                         setMenuOpen(false);
                         onChangeLink(entry);
                       }}
-                      className="flex min-h-[44px] w-full items-center gap-3 px-4 text-left text-[14px] font-medium text-ink transition-colors hover:bg-surface-muted dark:text-ink-dark dark:hover:bg-surface-muted-dark"
+                      className="row-interactive flex min-h-[44px] w-full items-center gap-3 px-4 text-left text-[14px] font-medium text-ink dark:text-ink-dark"
                     >
                       <Link2 className="h-4 w-4 shrink-0 text-accent dark:text-accent-dark" aria-hidden="true" />
                       <span>{hasLinkedMetadata(entry) ? 'Change linked title' : 'Link to a title'}</span>
@@ -697,7 +697,7 @@ export function MediaDetailPage({
                         setMenuOpen(false);
                         setUnlinkConfirmOpen(true);
                       }}
-                      className="flex min-h-[44px] w-full items-center gap-3 px-4 text-left text-[14px] font-medium text-ink transition-colors hover:bg-surface-muted dark:text-ink-dark dark:hover:bg-surface-muted-dark"
+                      className="row-interactive flex min-h-[44px] w-full items-center gap-3 px-4 text-left text-[14px] font-medium text-ink dark:text-ink-dark"
                     >
                       <Unlink className="h-4 w-4 shrink-0 text-ink-muted dark:text-ink-muted-dark" aria-hidden="true" />
                       <span>Unlink</span>
@@ -710,7 +710,7 @@ export function MediaDetailPage({
                       setMenuOpen(false);
                       setConfirmOpen(true);
                     }}
-                    className="flex min-h-[44px] w-full items-center gap-3 px-4 text-left text-[14px] font-medium text-[#A63D34] transition-colors hover:bg-[#F7EAE8] dark:text-[#E68A82] dark:hover:bg-[#3A2725]"
+                    className="row-interactive-danger flex min-h-[44px] w-full items-center gap-3 px-4 text-left text-[14px] font-medium text-[#A63D34] dark:text-[#E68A82]"
                   >
                     <Trash2 className="h-4 w-4 shrink-0" aria-hidden="true" />
                     <span>Delete</span>

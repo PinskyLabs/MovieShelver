@@ -192,7 +192,7 @@ export function LanguageSelect({
                 role="option"
                 aria-selected={false}
                 onClick={() => handleSelect(query)}
-                className="flex min-h-[44px] w-full items-center justify-between gap-2 px-4 py-2 text-left text-[14px] font-medium text-accent transition-colors hover:bg-surface-muted/70 dark:text-accent-dark dark:hover:bg-surface-muted-dark/70"
+                className="row-interactive flex min-h-[44px] w-full items-center justify-between gap-2 px-4 py-2 text-left text-[14px] font-medium text-accent dark:text-accent-dark"
               >
                 <span>Use “{query}”</span>
                 <span className="text-[12px] font-normal text-ink-muted dark:text-ink-muted-dark">
@@ -216,7 +216,7 @@ export function LanguageSelect({
                       role="option"
                       aria-selected={selected}
                       onClick={() => handleSelect(lang)}
-                      className={`flex min-h-[44px] w-full items-center justify-between gap-2 px-4 py-2 text-left text-[14px] transition-colors hover:bg-surface-muted/70 dark:hover:bg-surface-muted-dark/70 ${
+                      className={`row-interactive flex min-h-[44px] w-full items-center justify-between gap-2 px-4 py-2 text-left text-[14px] ${
                         selected
                           ? 'bg-accent/10 font-semibold text-accent dark:bg-accent-dark/15 dark:text-accent-dark'
                           : 'text-ink dark:text-ink-dark'
@@ -245,7 +245,7 @@ export function LanguageSelect({
                       role="option"
                       aria-selected={selected}
                       onClick={() => handleSelect(lang)}
-                      className={`flex min-h-[44px] w-full items-center justify-between gap-2 px-4 py-2 text-left text-[14px] transition-colors hover:bg-surface-muted/70 dark:hover:bg-surface-muted-dark/70 ${
+                      className={`row-interactive flex min-h-[44px] w-full items-center justify-between gap-2 px-4 py-2 text-left text-[14px] ${
                         selected
                           ? 'bg-accent/10 font-semibold text-accent dark:bg-accent-dark/15 dark:text-accent-dark'
                           : 'text-ink dark:text-ink-dark'

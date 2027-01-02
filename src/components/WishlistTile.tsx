@@ -280,7 +280,7 @@ export function WishlistTile({
         <button
           type="button"
           onClick={handleTileClick}
-          className="flex min-h-[96px] w-full items-center gap-3 p-3 text-left transition-colors hover:bg-surface-muted/35 active:bg-surface-muted/60 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent dark:hover:bg-surface-muted-dark/35 dark:active:bg-surface-muted-dark/60 dark:focus-visible:outline-accent-dark"
+          className="row-interactive flex min-h-[96px] w-full items-center gap-3 p-3 text-left"
         >
           {/* Poster/cover for linked titles (respecting Settings hideImage), otherwise placeholder with type icon */}
           {showLinkedMedia ? (

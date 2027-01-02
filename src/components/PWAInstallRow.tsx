@@ -21,7 +21,7 @@ export function PWAInstallRow() {
             setShowIOSGuide(true);
           }
         }}
-        className="flex min-h-[54px] w-full items-center justify-between gap-3 rounded-2xl bg-surface px-4 py-3 text-left shadow-[0_1px_4px_rgba(31,29,26,0.04)] transition-colors hover:bg-surface-muted/60 active:scale-[0.99] dark:bg-surface-dark dark:hover:bg-surface-muted-dark/60"
+        className="row-interactive flex min-h-[54px] w-full items-center justify-between gap-3 rounded-2xl bg-surface px-4 py-3 text-left shadow-[0_1px_4px_rgba(31,29,26,0.04)] active:scale-[0.99] dark:bg-surface-dark"
       >
         <div className="flex items-center gap-3">
           <Download

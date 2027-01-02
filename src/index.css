@@ -29,8 +29,31 @@
 
 @layer base {
   :root {
+    color-scheme: light;
     --page-bg: var(--color-canvas);
     --page-bg-rgb: 247, 245, 240;
+
+    /* Shared Switch & Checkbox tokens (Light theme) */
+    --control-switch-off-track: #d5cfc4;
+    --control-switch-off-border: transparent;
+    --control-switch-off-thumb: #ffffff;
+    --control-switch-on-track: var(--color-accent);
+    --control-switch-on-border: transparent;
+    --control-switch-on-thumb: #ffffff;
+    --control-switch-check: var(--color-accent);
+    --control-focus-ring: rgba(58, 102, 96, 0.55);
+
+    --control-checkbox-off-bg: transparent;
+    --control-checkbox-off-border: #c9c2b6;
+    --control-checkbox-on-bg: var(--color-accent);
+    --control-checkbox-on-border: var(--color-accent);
+    --control-checkbox-on-check: #ffffff;
+
+    /* Shared row interaction tokens (Light theme — faint darker tint of surface) */
+    --row-hover-bg: rgba(0, 0, 0, 0.04);
+    --row-pressed-bg: rgba(0, 0, 0, 0.06);
+    --row-danger-hover-bg: rgba(166, 61, 52, 0.07);
+    --row-danger-pressed-bg: rgba(166, 61, 52, 0.12);
   }
 
   html {
@@ -42,8 +65,49 @@
   }
 
   html.dark {
+    color-scheme: dark;
     --page-bg: var(--color-canvas-dark);
     --page-bg-rgb: 20, 19, 17;
+
+    /* Single source dark surface constant */
+    --dark-surface-base: var(--color-surface-dark);
+
+    /* Shared Switch & Checkbox tokens (Dark theme — derived from surface base) */
+    --control-switch-off-track: #151412;
+    --control-switch-off-track: color-mix(in srgb, var(--dark-surface-base) 70%, #000000);
+    --control-switch-off-border: #464442;
+    --control-switch-off-border: color-mix(in srgb, var(--dark-surface-base) 78%, #d6d6da);
+    --control-switch-off-thumb: #7e7d7d;
+    --control-switch-off-thumb: color-mix(in srgb, var(--dark-surface-base) 48%, #d6d6da);
+
+    --control-switch-on-track: #464543;
+    --control-switch-on-track: color-mix(in srgb, var(--dark-surface-base) 78%, #d6d6da);
+    --control-switch-on-border: #565452;
+    --control-switch-on-border: color-mix(in srgb, var(--dark-surface-base) 70%, #d6d6da);
+    --control-switch-on-thumb: #d6d6da;
+    --control-switch-check: #1e1c19;
+    --control-switch-check: var(--dark-surface-base);
+    --control-focus-ring: rgba(214, 214, 218, 0.72);
+
+    --control-checkbox-off-bg: transparent;
+    --control-checkbox-off-border: #8c8a88;
+    --control-checkbox-off-border: color-mix(in srgb, var(--dark-surface-base) 42%, #d6d6da);
+    --control-checkbox-on-bg: #464543;
+    --control-checkbox-on-bg: color-mix(in srgb, var(--dark-surface-base) 78%, #d6d6da);
+    --control-checkbox-on-border: #565452;
+    --control-checkbox-on-border: color-mix(in srgb, var(--dark-surface-base) 70%, #d6d6da);
+    --control-checkbox-on-check: #d6d6da;
+
+    /* Shared row interaction tokens (Dark theme — ~8–12% lighter than dark surface) */
+    --row-hover-bg: #2e2c29;
+    --row-hover-bg: color-mix(in srgb, var(--dark-surface-base) 92%, #ffffff);
+    --row-pressed-bg: #363431;
+    --row-pressed-bg: color-mix(in srgb, var(--dark-surface-base) 88%, #ffffff);
+    --row-danger-hover-bg: #2d1f1d;
+    --row-danger-hover-bg: color-mix(in srgb, var(--dark-surface-base) 88%, #e68a82);
+    --row-danger-pressed-bg: #372522;
+    --row-danger-pressed-bg: color-mix(in srgb, var(--dark-surface-base) 82%, #e68a82);
+
     background-color: #0B0A09;
     color: var(--color-ink-dark);
   }
@@ -73,6 +137,44 @@
 }
 .pb-safe-nav {
   padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 5.5rem);
+}
+
+/* Shared tappable row states — momentary press, pointer-only hover, outline-only focus */
+.row-interactive,
+.row-interactive-danger {
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color 120ms ease-out;
+}
+
+.row-interactive:focus,
+.row-interactive:focus-within,
+.row-interactive-danger:focus,
+.row-interactive-danger:focus-within {
+  outline: none;
+}
+
+.row-interactive:focus-visible,
+.row-interactive-danger:focus-visible {
+  outline: 2px solid var(--control-focus-ring);
+  outline-offset: -2px;
+}
+
+.row-interactive:active:not(:disabled) {
+  background-color: var(--row-pressed-bg);
+}
+
+.row-interactive-danger:active:not(:disabled) {
+  background-color: var(--row-danger-pressed-bg);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .row-interactive:hover:not(:disabled) {
+    background-color: var(--row-hover-bg);
+  }
+
+  .row-interactive-danger:hover:not(:disabled) {
+    background-color: var(--row-danger-hover-bg);
+  }
 }
 
 /* Subtle notebook ruled-paper surface for Wishlist */

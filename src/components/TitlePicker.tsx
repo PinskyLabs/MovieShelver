@@ -331,7 +331,7 @@ export function TitlePicker({
                 role="option"
                 aria-selected={externalId === item.externalId}
                 onClick={() => handleSelect(item)}
-                className="flex min-h-[60px] w-full items-center gap-3 border-b border-hairline/70 px-3.5 py-2.5 text-left transition-colors last:border-b-0 hover:bg-surface-muted/65 active:bg-surface-muted dark:border-hairline-dark/70 dark:hover:bg-surface-muted-dark/65 dark:active:bg-surface-muted-dark"
+                className="row-interactive flex min-h-[60px] w-full items-center gap-3 border-b border-hairline/70 px-3.5 py-2.5 text-left last:border-b-0 dark:border-hairline-dark/70"
               >
                 <div className="w-9 shrink-0 overflow-hidden rounded-md">
                   {type === 'book' ? (

@@ -32,8 +32,8 @@ jobs:
       - name: Build web app
         run: npm run build
         env:
-          VITE_OMDB_API_KEY: c1166a7e
-          VITE_WEB3FORMS_KEY: 002c2562-2304-4a9d-95ac-5617bf860c08
+          VITE_OMDB_API_KEY: ${{ secrets.VITE_OMDB_API_KEY }}
+          VITE_WEB3FORMS_KEY: ${{ secrets.VITE_WEB3FORMS_KEY }}
 
       - name: Add Android platform if missing
         run: "[ -d android ] || npx cap add android"

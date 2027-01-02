@@ -34,9 +34,8 @@
           var saved = localStorage.getItem('movieshelver:theme') || 'system';
           var prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
           var isDark = saved === 'dark' || (saved === 'system' && prefersDark);
-          if (isDark) {
-            document.documentElement.classList.add('dark');
-          }
+          document.documentElement.classList.toggle('dark', isDark);
+          document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';
           var meta = document.querySelector('meta[name="theme-color"]');
           if (meta) meta.setAttribute('content', isDark ? '#141311' : '#F7F5F0');
         } catch (e) {}

@@ -384,7 +384,7 @@ export function WishlistDetailView({
         <button
           type="button"
           onClick={() => onViewRecordedEntry(matchedEntry.id)}
-          className="flex min-h-[48px] w-full items-center justify-between gap-3 py-3 text-left text-[14px] transition-colors hover:bg-surface-muted/40 active:bg-surface-muted/70 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent dark:hover:bg-surface-muted-dark/35 dark:active:bg-surface-muted-dark/60 dark:focus-visible:outline-accent-dark"
+          className="row-interactive flex min-h-[48px] w-full items-center justify-between gap-3 py-3 text-left text-[14px]"
         >
           <span className="inline-flex shrink-0 items-center gap-1.5 text-ink-muted dark:text-ink-muted-dark">
             <CheckCircle2
@@ -433,7 +433,7 @@ export function WishlistDetailView({
           setMenuOpen(false);
           onEdit(item, false);
         }}
-        className="flex min-h-[44px] w-full items-center gap-3 px-4 text-left text-[14px] font-medium text-ink transition-colors hover:bg-surface-muted dark:text-ink-dark dark:hover:bg-surface-muted-dark"
+        className="row-interactive flex min-h-[44px] w-full items-center gap-3 px-4 text-left text-[14px] font-medium text-ink dark:text-ink-dark"
       >
         <Pencil className="h-4 w-4 shrink-0 text-accent dark:text-accent-dark" aria-hidden="true" />
         <span>Edit</span>
@@ -444,7 +444,7 @@ export function WishlistDetailView({
           role="menuitem"
           disabled={refreshing}
           onClick={() => void handleManualRefresh()}
-          className="flex min-h-[44px] w-full items-center gap-3 px-4 text-left text-[14px] font-medium text-ink transition-colors hover:bg-surface-muted disabled:opacity-50 dark:text-ink-dark dark:hover:bg-surface-muted-dark"
+          className="row-interactive flex min-h-[44px] w-full items-center gap-3 px-4 text-left text-[14px] font-medium text-ink disabled:opacity-50 dark:text-ink-dark"
         >
           <RefreshCw
             className={`h-4 w-4 shrink-0 text-accent dark:text-accent-dark ${
@@ -464,7 +464,7 @@ export function WishlistDetailView({
             if (onChangeLink) onChangeLink(item);
             else onEdit(item, true);
           }}
-          className="flex min-h-[44px] w-full items-center gap-3 px-4 text-left text-[14px] font-medium text-ink transition-colors hover:bg-surface-muted dark:text-ink-dark dark:hover:bg-surface-muted-dark"
+          className="row-interactive flex min-h-[44px] w-full items-center gap-3 px-4 text-left text-[14px] font-medium text-ink dark:text-ink-dark"
         >
           <Link2 className="h-4 w-4 shrink-0 text-accent dark:text-accent-dark" aria-hidden="true" />
           <span>{linked ? 'Change linked title' : 'Link to a title'}</span>
@@ -478,7 +478,7 @@ export function WishlistDetailView({
             setMenuOpen(false);
             setUnlinkConfirmOpen(true);
           }}
-          className="flex min-h-[44px] w-full items-center gap-3 px-4 text-left text-[14px] font-medium text-ink transition-colors hover:bg-surface-muted dark:text-ink-dark dark:hover:bg-surface-muted-dark"
+          className="row-interactive flex min-h-[44px] w-full items-center gap-3 px-4 text-left text-[14px] font-medium text-ink dark:text-ink-dark"
         >
           <Unlink className="h-4 w-4 shrink-0 text-ink-muted dark:text-ink-muted-dark" aria-hidden="true" />
           <span>Unlink</span>
@@ -491,7 +491,7 @@ export function WishlistDetailView({
           setMenuOpen(false);
           setConfirmOpen(true);
         }}
-        className="flex min-h-[44px] w-full items-center gap-3 px-4 text-left text-[14px] font-medium text-[#A63D34] transition-colors hover:bg-[#F7EAE8] dark:text-[#E68A82] dark:hover:bg-[#3A2725]"
+        className="row-interactive-danger flex min-h-[44px] w-full items-center gap-3 px-4 text-left text-[14px] font-medium text-[#A63D34] dark:text-[#E68A82]"
       >
         <Trash2 className="h-4 w-4 shrink-0" aria-hidden="true" />
         <span>Delete</span>
