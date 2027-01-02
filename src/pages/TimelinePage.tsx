@@ -25,6 +25,8 @@ interface TimelinePageProps {
   onSaveYearNote: (year: number, text: string) => Promise<void>;
   onOpenYearCategory: (year: number, type: EntryType) => void;
   onSelectEntry: (entry: Entry) => void;
+  onLongPressEntry?: (entry: Entry) => void;
+  activeMenuEntryId?: string | null;
   searchQuery: string;
   onSearchQueryChange: (next: string) => void;
   registerSearchClear?: (clearFn: () => void) => void;
@@ -53,6 +55,8 @@ export function TimelinePage({
   onSaveYearNote,
   onOpenYearCategory,
   onSelectEntry,
+  onLongPressEntry,
+  activeMenuEntryId = null,
   searchQuery,
   onSearchQueryChange,
   registerSearchClear,
@@ -195,6 +199,8 @@ export function TimelinePage({
                             entry={entry}
                             isDark={isDark}
                             onSelect={onSelectEntry}
+                            onLongPress={onLongPressEntry}
+                            menuOpen={activeMenuEntryId === entry.id}
                             showYear
                             hideImage={!imageVisibility[entry.type]}
                             typeLabel={getTypeLabel(entry.type, false)}

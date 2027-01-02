@@ -65,11 +65,15 @@ export const CONFIG = {
   TOP_BAR_SETTINGS_ICON_SIZE: 28,
   TOP_BAR_SETTINGS_BUTTON_SIZE: 52,
 
+  // Gesture timing
+  LONG_PRESS_MS: 450,
+
   // Storage keys
   THEME_STORAGE_KEY: 'movieshelver:theme',
   SIMULATED_DATE_STORAGE_KEY: 'movieshelver:simulatedDate',
   IMAGE_VISIBILITY_STORAGE_KEY: 'movieshelver:imageVisibility',
   SHOW_WISHLIST_COUNT_STORAGE_KEY: 'movieshelver:showWishlistCount',
+  SWIPE_TABS_HINT_DISMISSED_STORAGE_KEY: 'movieshelver:swipeTabsHintDismissed',
   FEEDBACK_CONTACT_STORAGE_KEY: 'movieshelver:feedbackContact',
   FEEDBACK_DRAFT_BUG_STORAGE_KEY: 'movieshelver:feedbackDraft:bug',
   FEEDBACK_DRAFT_IDEA_STORAGE_KEY: 'movieshelver:feedbackDraft:idea',

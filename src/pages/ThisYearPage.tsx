@@ -31,6 +31,8 @@ interface ThisYearPageProps {
   isDark: boolean;
   imageVisibility: ImageVisibilitySettings;
   onSelectEntry: (entry: Entry) => void;
+  onLongPressEntry?: (entry: Entry) => void;
+  activeMenuEntryId?: string | null;
   onAddNew: () => void;
   onOpenSettings: () => void;
   isSimulatedDate: boolean;
@@ -51,6 +53,8 @@ export function ThisYearPage({
   isDark,
   imageVisibility,
   onSelectEntry,
+  onLongPressEntry,
+  activeMenuEntryId = null,
   onAddNew,
   onOpenSettings,
   isSimulatedDate,
@@ -236,6 +240,8 @@ export function ThisYearPage({
                     entry={entry}
                     isDark={isDark}
                     onSelect={onSelectEntry}
+                    onLongPress={onLongPressEntry}
+                    menuOpen={activeMenuEntryId === entry.id}
                     showYear
                     hideImage={!imageVisibility[entry.type]}
                   />

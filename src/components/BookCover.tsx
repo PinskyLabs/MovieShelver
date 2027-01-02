@@ -122,6 +122,7 @@ export function BookCover({
           loading={loading}
           decoding="async"
           referrerPolicy="no-referrer"
+          draggable={false}
           onLoad={(event) => {
             const img = event.currentTarget;
             if (img.naturalWidth <= 1 || img.naturalHeight <= 1) {
@@ -131,7 +132,7 @@ export function BookCover({
             setLoadedUrl(activeCandidate.url);
           }}
           onError={() => advanceFallback(activeCandidate)}
-          className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-200 ${
+          className={`pointer-events-none absolute inset-0 h-full w-full select-none object-cover transition-opacity duration-200 ${
             loaded ? 'opacity-100' : 'opacity-0'
           }`}
         />

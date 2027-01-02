@@ -115,6 +115,7 @@ export function usePullDownSearch({
         return;
       }
       isProgrammaticSnapRef.current = true;
+      scroller.setAttribute('data-search-animating', 'true');
       setIsRevealed(targetTop <= 2);
       scroller.scrollTo({
         top: targetTop,
@@ -123,6 +124,7 @@ export function usePullDownSearch({
       onScrollTopChangeRef.current?.(targetTop);
       window.setTimeout(() => {
         isProgrammaticSnapRef.current = false;
+        scroller.removeAttribute('data-search-animating');
         const current = scroller.scrollTop;
         const nextScrolled = computeHasScrolled(current, isStickyRef.current);
         setHasScrolled((prev) => (prev === nextScrolled ? prev : nextScrolled));

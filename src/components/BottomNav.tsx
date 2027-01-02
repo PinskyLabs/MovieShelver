@@ -200,6 +200,14 @@ export function BottomNav({
   const shouldShowBadge = showWishlistCount && resolvedCount > 0;
   const badgeText = resolvedCount > 99 ? '99+' : String(resolvedCount);
 
+  const activeIndex = Math.max(0, TABS.findIndex((t) => t.key === activeTab));
+  const activePillBg =
+    activeTab === 'wishlist'
+      ? 'bg-[var(--tab-wishlist-bg)]'
+      : activeTab === 'timeline'
+        ? 'bg-[var(--tab-timeline-bg)]'
+        : 'bg-[var(--tab-current-bg)]';
+
   return (
     <nav
       aria-label="Primary navigation"
@@ -207,9 +215,32 @@ export function BottomNav({
       style={{ maxWidth: `${CONFIG.MAX_APP_WIDTH_PX}px` }}
     >
       <div
-        className="grid grid-cols-3 items-stretch"
+        className="relative grid grid-cols-3 items-stretch"
         style={{ height: 'var(--bottom-bar-height)' }}
       >
+        {/* Sliding active indicator pill aligned directly behind the active tab icon */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-y-0 left-0 z-0 flex w-1/3 flex-col items-center justify-center transition-transform duration-[220ms] ease-out motion-reduce:transition-none"
+          style={{
+            transform: `translate3d(${activeIndex * 100}%, 0, 0)`,
+            gap: 'var(--bottom-bar-gap)',
+          }}
+        >
+          <span
+            className={`rounded-full transition-colors duration-[220ms] ease-out motion-reduce:transition-none ${activePillBg}`}
+            style={{
+              width: 'var(--bottom-bar-pill-width)',
+              height: 'var(--bottom-bar-pill-height)',
+            }}
+          />
+          <span
+            className="invisible text-[length:var(--bottom-bar-label-size)] leading-none"
+          >
+            A
+          </span>
+        </div>
+
         {TABS.map(({ key, label, Icon }) => {
           const active = key === activeTab;
           const isWishlist = key === 'wishlist';
@@ -227,11 +258,11 @@ export function BottomNav({
               onClick={() => onChange(key)}
               aria-label={ariaLabel}
               aria-current={active ? 'page' : undefined}
-              className={`relative flex h-full w-full min-w-0 flex-col items-center justify-center transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-[-4px] ${styles.focus}`}
+              className={`relative z-10 flex h-full w-full min-w-0 flex-col items-center justify-center transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-[-4px] ${styles.focus}`}
               style={{ gap: 'var(--bottom-bar-gap)' }}
             >
               <span
-                className={`relative flex items-center justify-center rounded-full transition-colors duration-150 ${styles.pill}`}
+                className="relative flex items-center justify-center rounded-full"
                 style={{
                   width: 'var(--bottom-bar-pill-width)',
                   height: 'var(--bottom-bar-pill-height)',

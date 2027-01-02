@@ -33,20 +33,20 @@
     --page-bg: var(--color-canvas);
     --page-bg-rgb: 247, 245, 240;
 
-    /* Shared Switch & Checkbox tokens (Light theme) */
+    /* Shared Switch & Checkbox tokens (Switch ON track/thumb shared across both themes) */
     --control-switch-off-track: #d5cfc4;
     --control-switch-off-border: transparent;
     --control-switch-off-thumb: #ffffff;
     --control-switch-on-track: var(--color-accent);
     --control-switch-on-border: transparent;
     --control-switch-on-thumb: #ffffff;
-    --control-switch-check: var(--color-accent);
+    --control-switch-check: var(--control-switch-on-track);
     --control-focus-ring: rgba(58, 102, 96, 0.55);
 
     --control-checkbox-off-bg: transparent;
     --control-checkbox-off-border: #c9c2b6;
-    --control-checkbox-on-bg: var(--color-accent);
-    --control-checkbox-on-border: var(--color-accent);
+    --control-checkbox-on-bg: var(--control-switch-on-track);
+    --control-checkbox-on-border: var(--control-switch-on-track);
     --control-checkbox-on-check: #ffffff;
 
     /* Shared row interaction tokens (Light theme — faint darker tint of surface) */
@@ -117,23 +117,12 @@
     --control-switch-off-thumb: #7e7d7d;
     --control-switch-off-thumb: color-mix(in srgb, var(--dark-surface-base) 48%, #d6d6da);
 
-    --control-switch-on-track: #464543;
-    --control-switch-on-track: color-mix(in srgb, var(--dark-surface-base) 78%, #d6d6da);
-    --control-switch-on-border: #565452;
-    --control-switch-on-border: color-mix(in srgb, var(--dark-surface-base) 70%, #d6d6da);
-    --control-switch-on-thumb: #d6d6da;
-    --control-switch-check: #1e1c19;
-    --control-switch-check: var(--dark-surface-base);
+    --control-switch-on-border: rgba(255, 255, 255, 0.16);
     --control-focus-ring: rgba(214, 214, 218, 0.72);
 
     --control-checkbox-off-bg: transparent;
     --control-checkbox-off-border: #8c8a88;
     --control-checkbox-off-border: color-mix(in srgb, var(--dark-surface-base) 42%, #d6d6da);
-    --control-checkbox-on-bg: #464543;
-    --control-checkbox-on-bg: color-mix(in srgb, var(--dark-surface-base) 78%, #d6d6da);
-    --control-checkbox-on-border: #565452;
-    --control-checkbox-on-border: color-mix(in srgb, var(--dark-surface-base) 70%, #d6d6da);
-    --control-checkbox-on-check: #d6d6da;
 
     /* Shared row interaction tokens (Dark theme — ~8–12% lighter than dark surface) */
     --row-hover-bg: #2e2c29;
@@ -344,6 +333,42 @@ html.dark .wishlist-paper {
   }
 }
 
+@keyframes tab-in-from-right {
+  from {
+    transform: translate3d(100%, 0, 0);
+  }
+  to {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes tab-out-to-left {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(-100%, 0, 0);
+  }
+}
+
+@keyframes tab-in-from-left {
+  from {
+    transform: translate3d(-100%, 0, 0);
+  }
+  to {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes tab-out-to-right {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(100%, 0, 0);
+  }
+}
+
 @keyframes badge-pop {
   0% {
     transform: scale(1);
@@ -360,6 +385,21 @@ html.dark .wishlist-paper {
   animation: sheet-up 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
+@keyframes tile-menu-up {
+  from {
+    transform: translate3d(0, 18px, 0);
+    opacity: 0;
+  }
+  to {
+    transform: translate3d(0, 0, 0);
+    opacity: 1;
+  }
+}
+
+.animate-tile-menu-up {
+  animation: tile-menu-up 180ms ease-out both;
+}
+
 .animate-detail-slide-up {
   animation: detail-slide-up 290ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
@@ -374,6 +414,22 @@ html.dark .wishlist-paper {
 
 .animate-slide-out-right {
   animation: slide-out-right 220ms cubic-bezier(0.4, 0, 1, 1) both;
+}
+
+.animate-tab-in-from-right {
+  animation: tab-in-from-right 220ms ease-out both;
+}
+
+.animate-tab-out-to-left {
+  animation: tab-out-to-left 220ms ease-out both;
+}
+
+.animate-tab-in-from-left {
+  animation: tab-in-from-left 220ms ease-out both;
+}
+
+.animate-tab-out-to-right {
+  animation: tab-out-to-right 220ms ease-out both;
 }
 
 .animate-page-up {
@@ -398,10 +454,15 @@ html.dark .wishlist-paper {
 
 @media (prefers-reduced-motion: reduce) {
   .animate-sheet-up,
+  .animate-tile-menu-up,
   .animate-detail-slide-up,
   .animate-detail-slide-down,
   .animate-slide-in-right,
   .animate-slide-out-right,
+  .animate-tab-in-from-right,
+  .animate-tab-out-to-left,
+  .animate-tab-in-from-left,
+  .animate-tab-out-to-right,
   .animate-page-up,
   .animate-fade-in,
   .animate-star-pop,

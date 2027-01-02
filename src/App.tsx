@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Capacitor } from '@capacitor/core';
 import { SplashScreen } from '@capacitor/splash-screen';
+import { X } from 'lucide-react';
 import { getOmdbDetailsByImdbId, parseOmdbImdbId } from './api/providers/omdb';
 import {
   lookupOpenLibraryBookCover,
@@ -34,6 +35,7 @@ import { useImageVisibility } from './hooks/useImageVisibility';
 import { useOnlineStatus } from './hooks/useOnlineStatus';
 import { useShowWishlistCount } from './hooks/useShowWishlistCount';
 import { useSimulatedDate } from './hooks/useSimulatedDate';
+import { TAB_ORDER, useSwipeHint, useTabSwipe } from './hooks/useTabSwipe';
 import { useTheme } from './hooks/useTheme';
 import type {
   Entry,
@@ -74,6 +76,7 @@ import { EntryDetailSheet } from './components/EntryDetailSheet';
 import { FeedbackSheet, type FeedbackMode } from './components/FeedbackSheet';
 import { LinkTitleSheet } from './components/LinkTitleSheet';
 import { MediaDetailPage } from './components/MediaDetailPage';
+import { TileActionMenu } from './components/TileActionMenu';
 import { Toast, type ToastState } from './components/Toast';
 import { WishlistDetailView } from './components/WishlistDetailView';
 import { WishlistFormPage } from './components/WishlistFormPage';
@@ -272,6 +275,7 @@ export default function App() {
   const { imageVisibility, setTypeImageVisible, replaceImageVisibility } = useImageVisibility();
   const { showWishlistCount, setShowWishlistCount, replaceShowWishlistCount } =
     useShowWishlistCount();
+  const { swipeHintDismissed, dismissSwipeHint } = useSwipeHint();
   const {
     todayISO,
     currentYear,
@@ -282,6 +286,11 @@ export default function App() {
   const isOnline = useOnlineStatus();
 
   const [activeTab, setActiveTab] = useState<TabKey>('current');
+  const [tabTransition, setTabTransition] = useState<{
+    from: TabKey;
+    to: TabKey;
+    direction: 'to-right' | 'to-left';
+  } | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [feedbackMode, setFeedbackMode] = useState<FeedbackMode | null>(null);
   const [searchQueries, setSearchQueries] = useState<Record<TabKey, string>>({
@@ -319,10 +328,14 @@ export default function App() {
     | null
   >(null);
   const [lastRecheckSummary, setLastRecheckSummary] = useState<string | null>(null);
+  const [menuEntryId, setMenuEntryId] = useState<string | null>(null);
+  const [pendingDeleteEntry, setPendingDeleteEntry] = useState<Entry | null>(null);
 
-  // Toast state
+  // Toast & tab transition state
   const [toastState, setToastState] = useState<ToastState | null>(null);
   const toastTimerRef = useRef<number | null>(null);
+  const tabTransitionTimerRef = useRef<number | null>(null);
+  const mainRef = useRef<HTMLElement>(null);
   const recordCloseGuardRef = useRef<() => void>(() => setRecordOpen(false));
   const wishlistCloseGuardRef = useRef<() => void>(() => setWishlistFormOpen(false));
   const wishlistDetailCloseGuardRef = useRef<() => void>(() => setWishlistDetailId(null));
@@ -384,6 +397,9 @@ export default function App() {
     return () => {
       if (toastTimerRef.current !== null) {
         window.clearTimeout(toastTimerRef.current);
+      }
+      if (tabTransitionTimerRef.current !== null) {
+        window.clearTimeout(tabTransitionTimerRef.current);
       }
     };
   }, []);
@@ -726,10 +742,23 @@ export default function App() {
     return count > 0 ? count : 1;
   }, [activeShareCardEntry, entryMatchIndex]);
 
+  const activeMenuEntry = useMemo(() => {
+    if (!menuEntryId) return null;
+    return entries.find((entry) => entry.id === menuEntryId) ?? null;
+  }, [entries, menuEntryId]);
+
   // Android hardware back button handling:
   // close top-most overlay first -> Share card -> Feedback sheet -> Settings -> clear active search
   // -> go back from year detail -> return to "This year" -> exit
   useBackButton(() => {
+    if (pendingDeleteEntry !== null) {
+      setPendingDeleteEntry(null);
+      return true;
+    }
+    if (menuEntryId !== null) {
+      setMenuEntryId(null);
+      return true;
+    }
     if (linkTarget !== null) {
       setLinkTarget(null);
       return true;
@@ -789,12 +818,107 @@ export default function App() {
     return false;
   });
 
+  const switchToTab = useCallback(
+    (nextTab: TabKey, fromSwipe = false) => {
+      if (fromSwipe) {
+        dismissSwipeHint();
+      }
+      setMenuEntryId(null);
+      if (nextTab === activeTab) return;
+
+      const prevIndex = TAB_ORDER.indexOf(activeTab);
+      const nextIndex = TAB_ORDER.indexOf(nextTab);
+      const direction: 'to-right' | 'to-left' = nextIndex > prevIndex ? 'to-right' : 'to-left';
+      const prefersReducedMotion =
+        typeof window !== 'undefined' &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+      if (tabTransitionTimerRef.current !== null) {
+        window.clearTimeout(tabTransitionTimerRef.current);
+        tabTransitionTimerRef.current = null;
+      }
+
+      const leavingTimelineDetail = activeTab === 'timeline' && nextTab !== 'timeline';
+      setActiveTab(nextTab);
+
+      if (prefersReducedMotion) {
+        setTabTransition(null);
+        if (leavingTimelineDetail) {
+          setTimelineDetail(null);
+        }
+        return;
+      }
+
+      setTabTransition({ from: activeTab, to: nextTab, direction });
+      tabTransitionTimerRef.current = window.setTimeout(() => {
+        setTabTransition(null);
+        tabTransitionTimerRef.current = null;
+        if (leavingTimelineDetail) {
+          setTimelineDetail(null);
+        }
+      }, 230);
+    },
+    [activeTab, dismissSwipeHint]
+  );
+
+  const isTabSwipeBlocked =
+    settingsOpen ||
+    recordOpen ||
+    wishlistFormOpen ||
+    Boolean(activeMediaDetail) ||
+    Boolean(activeWishlistDetail) ||
+    Boolean(activeBookDetail) ||
+    Boolean(activeShareCardEntry) ||
+    feedbackMode !== null ||
+    linkTarget !== null ||
+    wishlistDuplicateModal !== null ||
+    confirmRemoveWishlistDup !== null ||
+    menuEntryId !== null ||
+    pendingDeleteEntry !== null ||
+    timelineDetail !== null ||
+    Boolean(toastState?.actionLabel && toastState?.onAction);
+
+  useTabSwipe({
+    containerRef: mainRef,
+    activeTab,
+    blocked: isTabSwipeBlocked,
+    onSwipeTab: (nextTab) => switchToTab(nextTab, true),
+  });
+
   const handleTabChange = (nextTab: TabKey) => {
-    setActiveTab(nextTab);
-    if (nextTab !== 'timeline') {
-      setTimelineDetail(null);
+    switchToTab(nextTab, false);
+  };
+
+  const getTabPanelProps = (tab: TabKey) => {
+    const isActive = activeTab === tab;
+    const isOutgoing = tabTransition?.from === tab;
+    const isIncoming = tabTransition?.to === tab;
+
+    let animClass = '';
+    if (tabTransition) {
+      if (isIncoming) {
+        animClass =
+          tabTransition.direction === 'to-right'
+            ? 'animate-tab-in-from-right'
+            : 'animate-tab-in-from-left';
+      } else if (isOutgoing) {
+        animClass =
+          tabTransition.direction === 'to-right'
+            ? 'animate-tab-out-to-left'
+            : 'animate-tab-out-to-right';
+      }
     }
-    window.scrollTo({ top: 0 });
+
+    const visibilityClass = isActive
+      ? 'z-10'
+      : isOutgoing
+        ? 'z-0 pointer-events-none'
+        : 'invisible pointer-events-none z-0';
+
+    return {
+      isActive,
+      className: `absolute inset-0 flex min-h-0 flex-col bg-canvas dark:bg-canvas-dark ${visibilityClass} ${animClass}`,
+    };
   };
 
   const setTabSearchQuery = useCallback((tab: TabKey, next: string) => {
@@ -1141,6 +1265,38 @@ export default function App() {
     showToast('Entry removed');
   };
 
+  const handleOpenEntryMenu = useCallback((entry: Entry) => {
+    setMenuEntryId(entry.id);
+  }, []);
+
+  const handleCloseEntryMenu = useCallback(() => {
+    setMenuEntryId(null);
+  }, []);
+
+  const handleToggleEntryRewatchable = useCallback(
+    async (entry: Entry) => {
+      const nextValue = !entry.rewatchable;
+      setMenuEntryId(null);
+      try {
+        await updateEntryFields(entry.id, { rewatchable: nextValue });
+        showToast(nextValue ? 'Marked as rewatchable' : 'Removed rewatchable');
+      } catch {
+        showToast('Could not update entry');
+      }
+    },
+    [showToast]
+  );
+
+  const handleEditFromMenu = useCallback((entry: Entry) => {
+    setMenuEntryId(null);
+    handleOpenEdit(entry);
+  }, []);
+
+  const handleRequestMenuDelete = useCallback((entry: Entry) => {
+    setMenuEntryId(null);
+    setPendingDeleteEntry(entry);
+  }, []);
+
   const handleSaveYearNote = async (year: number, text: string) => {
     await saveYearNote(year, text);
     showToast(text.trim() ? `Saved note for ${year}` : `Reset ${year} summary`);
@@ -1244,7 +1400,10 @@ export default function App() {
       const payload = await exportAllData();
       const mode = await exportBackupFile({
         ...payload,
-        settings: { imageVisibility, showWishlistCount },
+        settings: {
+          imageVisibility,
+          showWishlistCount,
+        },
       });
       showToast(mode === 'shared' ? 'Backup ready to share' : 'Backup downloaded');
     } catch {
@@ -1328,89 +1487,172 @@ export default function App() {
         className="relative mx-auto flex h-dvh w-full flex-col overflow-hidden bg-canvas text-ink shadow-[0_0_0_1px_rgba(0,0,0,0.04),0_12px_48px_rgba(0,0,0,0.08)] dark:bg-canvas-dark dark:text-ink-dark dark:shadow-[0_0_0_1px_rgba(255,255,255,0.04),0_12px_48px_rgba(0,0,0,0.5)] max-[520px]:shadow-none"
         style={{ maxWidth: `${CONFIG.MAX_APP_WIDTH_PX}px` }}
       >
-        <main className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
-          {activeTab === 'current' && (
-            <ThisYearPage
-              currentYear={currentYear}
-              selectedType={selectedType}
-              onSelectType={setSelectedType}
-              sortOption={homeSort}
-              onSortChange={setHomeSort}
-              entries={currentYearEntries}
-              isDark={isDark}
-              imageVisibility={imageVisibility}
-              onSelectEntry={(entry) => setDetailEntryId(entry.id)}
-              onAddNew={handleOpenAdd}
-              onOpenSettings={() => setSettingsOpen(true)}
-              isSimulatedDate={isSimulated}
-              searchQuery={searchQueries.current}
-              onSearchQueryChange={(next) => setTabSearchQuery('current', next)}
-              registerSearchClear={(fn) => {
-                searchClearRefs.current.current = fn;
-              }}
-              initialScrollTop={tabScrollTopsRef.current.current}
-              onScrollTopChange={(top) => {
-                tabScrollTopsRef.current.current = top;
-              }}
-            />
-          )}
+        <main
+          ref={mainRef}
+          className="relative flex min-h-0 flex-1 flex-col overflow-hidden"
+          style={{ touchAction: 'pan-y' }}
+        >
+          {/* Timeline tab (kept mounted) */}
+          {(() => {
+            const panel = getTabPanelProps('timeline');
+            const timelineListVisible = panel.isActive && timelineDetail === null;
+            return (
+              <div
+                aria-hidden={!panel.isActive}
+                ref={(node) => {
+                  if (node) node.inert = !panel.isActive;
+                }}
+                className={panel.className}
+              >
+                <div
+                  aria-hidden={!timelineListVisible}
+                  ref={(node) => {
+                    if (node) node.inert = !timelineListVisible;
+                  }}
+                  className="flex min-h-0 flex-1 flex-col"
+                >
+                  <TimelinePage
+                    currentYear={currentYear}
+                    entries={entries}
+                    yearNotes={yearNotes}
+                    isDark={isDark}
+                    imageVisibility={imageVisibility}
+                    onSaveYearNote={handleSaveYearNote}
+                    onOpenYearCategory={(year, type) => setTimelineDetail({ year, type })}
+                    onSelectEntry={(entry) => setDetailEntryId(entry.id)}
+                    onLongPressEntry={handleOpenEntryMenu}
+                    activeMenuEntryId={menuEntryId}
+                    searchQuery={searchQueries.timeline}
+                    onSearchQueryChange={(next) => setTabSearchQuery('timeline', next)}
+                    registerSearchClear={(fn) => {
+                      searchClearRefs.current.timeline = fn;
+                    }}
+                    initialScrollTop={tabScrollTopsRef.current.timeline}
+                    onScrollTopChange={(top) => {
+                      tabScrollTopsRef.current.timeline = top;
+                    }}
+                  />
+                </div>
 
-          {activeTab === 'timeline' && timelineDetail === null && (
-            <TimelinePage
-              currentYear={currentYear}
-              entries={entries}
-              yearNotes={yearNotes}
-              isDark={isDark}
-              imageVisibility={imageVisibility}
-              onSaveYearNote={handleSaveYearNote}
-              onOpenYearCategory={(year, type) => setTimelineDetail({ year, type })}
-              onSelectEntry={(entry) => setDetailEntryId(entry.id)}
-              searchQuery={searchQueries.timeline}
-              onSearchQueryChange={(next) => setTabSearchQuery('timeline', next)}
-              registerSearchClear={(fn) => {
-                searchClearRefs.current.timeline = fn;
-              }}
-              initialScrollTop={tabScrollTopsRef.current.timeline}
-              onScrollTopChange={(top) => {
-                tabScrollTopsRef.current.timeline = top;
-              }}
-            />
-          )}
+                {timelineDetail !== null && (
+                  <div className="absolute inset-0 z-10 flex min-h-0 flex-col bg-canvas dark:bg-canvas-dark">
+                    <YearDetailPage
+                      year={timelineDetail.year}
+                      type={timelineDetail.type}
+                      entries={timelineDetailEntries}
+                      sortOption={yearDetailSort}
+                      onSortChange={setYearDetailSort}
+                      isDark={isDark}
+                      imageVisibility={imageVisibility}
+                      onBack={() => setTimelineDetail(null)}
+                      onSelectEntry={(entry) => setDetailEntryId(entry.id)}
+                      onLongPressEntry={handleOpenEntryMenu}
+                      activeMenuEntryId={menuEntryId}
+                    />
+                  </div>
+                )}
+              </div>
+            );
+          })()}
 
-          {activeTab === 'timeline' && timelineDetail !== null && (
-            <YearDetailPage
-              year={timelineDetail.year}
-              type={timelineDetail.type}
-              entries={timelineDetailEntries}
-              sortOption={yearDetailSort}
-              onSortChange={setYearDetailSort}
-              isDark={isDark}
-              imageVisibility={imageVisibility}
-              onBack={() => setTimelineDetail(null)}
-              onSelectEntry={(entry) => setDetailEntryId(entry.id)}
-            />
-          )}
+          {/* This year tab (kept mounted) */}
+          {(() => {
+            const panel = getTabPanelProps('current');
+            return (
+              <div
+                aria-hidden={!panel.isActive}
+                ref={(node) => {
+                  if (node) node.inert = !panel.isActive;
+                }}
+                className={panel.className}
+              >
+                <ThisYearPage
+                  currentYear={currentYear}
+                  selectedType={selectedType}
+                  onSelectType={setSelectedType}
+                  sortOption={homeSort}
+                  onSortChange={setHomeSort}
+                  entries={currentYearEntries}
+                  isDark={isDark}
+                  imageVisibility={imageVisibility}
+                  onSelectEntry={(entry) => setDetailEntryId(entry.id)}
+                  onLongPressEntry={handleOpenEntryMenu}
+                  activeMenuEntryId={menuEntryId}
+                  onAddNew={handleOpenAdd}
+                  onOpenSettings={() => setSettingsOpen(true)}
+                  isSimulatedDate={isSimulated}
+                  searchQuery={searchQueries.current}
+                  onSearchQueryChange={(next) => setTabSearchQuery('current', next)}
+                  registerSearchClear={(fn) => {
+                    searchClearRefs.current.current = fn;
+                  }}
+                  initialScrollTop={tabScrollTopsRef.current.current}
+                  onScrollTopChange={(top) => {
+                    tabScrollTopsRef.current.current = top;
+                  }}
+                />
+              </div>
+            );
+          })()}
 
-          {activeTab === 'wishlist' && (
-            <WishlistPage
-              items={wishlistItems}
-              entryMatchIndex={entryMatchIndex}
-              isDark={isDark}
-              imageVisibility={imageVisibility}
-              onAddNew={handleOpenAddWishlist}
-              onSelectItem={(item) => setWishlistDetailId(item.id)}
-              onRecordItem={(item) => void startRecordFromWishlist(item)}
-              onDeleteItem={handleDeleteWishlistItem}
-              searchQuery={searchQueries.wishlist}
-              onSearchQueryChange={(next) => setTabSearchQuery('wishlist', next)}
-              registerSearchClear={(fn) => {
-                searchClearRefs.current.wishlist = fn;
-              }}
-              initialScrollTop={tabScrollTopsRef.current.wishlist}
-              onScrollTopChange={(top) => {
-                tabScrollTopsRef.current.wishlist = top;
-              }}
-            />
+          {/* Wishlist tab (kept mounted) */}
+          {(() => {
+            const panel = getTabPanelProps('wishlist');
+            return (
+              <div
+                aria-hidden={!panel.isActive}
+                ref={(node) => {
+                  if (node) node.inert = !panel.isActive;
+                }}
+                className={panel.className}
+              >
+                <WishlistPage
+                  items={wishlistItems}
+                  entryMatchIndex={entryMatchIndex}
+                  isDark={isDark}
+                  imageVisibility={imageVisibility}
+                  onAddNew={handleOpenAddWishlist}
+                  onSelectItem={(item) => setWishlistDetailId(item.id)}
+                  onRecordItem={(item) => void startRecordFromWishlist(item)}
+                  onDeleteItem={handleDeleteWishlistItem}
+                  searchQuery={searchQueries.wishlist}
+                  onSearchQueryChange={(next) => setTabSearchQuery('wishlist', next)}
+                  registerSearchClear={(fn) => {
+                    searchClearRefs.current.wishlist = fn;
+                  }}
+                  initialScrollTop={tabScrollTopsRef.current.wishlist}
+                  onScrollTopChange={(top) => {
+                    tabScrollTopsRef.current.wishlist = top;
+                  }}
+                />
+              </div>
+            );
+          })()}
+
+          {/* One-time dismissible tip for tab swiping */}
+          {!swipeHintDismissed && !isTabSwipeBlocked && (
+            <div
+              role="status"
+              data-no-tab-swipe="true"
+              className="animate-fade-in absolute left-1/2 z-30 flex max-w-[calc(100%-2rem)] -translate-x-1/2 items-center gap-2 rounded-full border border-hairline bg-surface/95 py-2 pl-4 pr-2 text-[13px] font-medium text-ink shadow-[0_6px_20px_rgba(31,29,26,0.14)] backdrop-blur-sm dark:border-hairline-dark dark:bg-surface-dark/95 dark:text-ink-dark dark:shadow-[0_8px_24px_rgba(0,0,0,0.45)]"
+              style={{ bottom: 'calc(var(--fab-gap) + var(--fab-height) + 12px)' }}
+            >
+              <button
+                type="button"
+                onClick={dismissSwipeHint}
+                className="truncate text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent dark:focus-visible:outline-accent-dark"
+              >
+                Tip: swipe left or right to switch tabs
+              </button>
+              <button
+                type="button"
+                onClick={dismissSwipeHint}
+                aria-label="Dismiss tip"
+                className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-ink-muted transition-colors hover:bg-surface-muted hover:text-ink dark:text-ink-muted-dark dark:hover:bg-surface-muted-dark dark:hover:text-ink-dark"
+              >
+                <X className="h-3.5 w-3.5" strokeWidth={2.2} aria-hidden="true" />
+              </button>
+            </div>
           )}
         </main>
 
@@ -1676,6 +1918,42 @@ export default function App() {
               await updateWishlistItemFields(linkTarget.item.id, patch);
             }
             showToast('Linked title updated');
+          }}
+        />
+
+        {/* Long-press action menu for recorded entry tiles (positioned above the visible bottom bar) */}
+        <TileActionMenu
+          entry={activeMenuEntry}
+          isDark={isDark}
+          hideImage={activeMenuEntry ? !imageVisibility[activeMenuEntry.type] : false}
+          onClose={handleCloseEntryMenu}
+          onToggleRewatchable={(entry) => void handleToggleEntryRewatchable(entry)}
+          onEdit={handleEditFromMenu}
+          onDelete={handleRequestMenuDelete}
+        />
+
+        {/* Confirmation dialog for Delete action from tile long-press menu */}
+        <ConfirmDialog
+          open={pendingDeleteEntry !== null}
+          title="Delete this entry?"
+          description={
+            pendingDeleteEntry
+              ? `Remove "${pendingDeleteEntry.title}" from your shelf? This cannot be undone.`
+              : ''
+          }
+          confirmLabel="Delete"
+          cancelLabel="Cancel"
+          destructive
+          zIndexClass="z-[75]"
+          onCancel={() => setPendingDeleteEntry(null)}
+          onConfirm={() => {
+            if (!pendingDeleteEntry) return;
+            const targetId = pendingDeleteEntry.id;
+            setPendingDeleteEntry(null);
+            void deleteEntry(targetId).then(() => {
+              if (detailEntryId === targetId) setDetailEntryId(null);
+              showToast('Deleted');
+            });
           }}
         />
 

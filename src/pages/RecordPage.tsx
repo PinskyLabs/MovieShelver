@@ -201,6 +201,7 @@ export function RecordPage({
   const skipNextSearchRef = useRef<boolean>(Boolean(editingEntry) || isPrefillLinked);
   const immediateSearchRef = useRef<boolean>(Boolean(wishlistPrefill) && !isPrefillLinked);
   const userTouchedLanguageRef = useRef<boolean>(Boolean(editingEntry?.watchedLanguage));
+  const languageCloseHandlerRef = useRef<(() => boolean) | null>(null);
 
   // Wishlist banners & auto-remove switch
   const [wishlistBannerVisible, setWishlistBannerVisible] = useState<boolean>(
@@ -261,6 +262,9 @@ export function RecordPage({
     currentSeasonsKey !== initialSnapshot.watchedSeasonsKey;
 
   const attemptClose = () => {
+    if (languageCloseHandlerRef.current?.()) {
+      return;
+    }
     if (pendingDuplicate) {
       setPendingDuplicate(null);
       return;
@@ -1153,6 +1157,7 @@ export function RecordPage({
             <LanguageSelect
               id="entry-language-select"
               label={languageLabel}
+              sheetTitle={type === 'book' ? 'Read in' : 'Watched in'}
               value={watchedLanguage}
               onChange={(lang) => {
                 userTouchedLanguageRef.current = true;
@@ -1160,6 +1165,9 @@ export function RecordPage({
               }}
               titleLanguages={titleLanguages}
               placeholder={type === 'book' ? 'Select reading language' : 'Select audio language'}
+              registerCloseHandler={(handler) => {
+                languageCloseHandlerRef.current = handler;
+              }}
             />
 
             {/* 7. Seasons watched (TV Series only) */}

@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type MouseEvent, type PointerEvent } from 'react';
 import { RotateCcw } from 'lucide-react';
+import { CONFIG } from '../config';
 import type { Entry } from '../types';
 import {
   buildPosterShadow,
@@ -7,16 +8,21 @@ import {
   getPlaceholderPalette,
 } from '../utils/color';
 import { formatRuntime, normalizePosterUrl } from '../utils/format';
+import { triggerLightHaptic } from '../utils/haptics';
 import { shouldHideItemArtwork } from '../utils/linkState';
 import { getRewatchableLabel } from '../utils/summary';
 import { BookCover } from './BookCover';
 import { PosterImage } from './PosterImage';
 import { StarRatingDisplay } from './StarRating';
 
+const LONG_PRESS_MOVE_TOLERANCE_PX = 10;
+
 interface TileProps {
   entry: Entry;
   isDark: boolean;
   onSelect: (entry: Entry) => void;
+  onLongPress?: (entry: Entry) => void;
+  menuOpen?: boolean;
   showYear?: boolean;
   hideImage?: boolean;
   typeLabel?: string;
@@ -61,10 +67,17 @@ function getTileMetaBadge(entry: Entry): string | null {
   return null;
 }
 
+function isPullSearchAnimating(node: Element | null): boolean {
+  const main = node?.closest('main');
+  return Boolean(main?.querySelector('[data-search-animating="true"]'));
+}
+
 export function Tile({
   entry,
   isDark,
   onSelect,
+  onLongPress,
+  menuOpen = false,
   showYear = false,
   hideImage = false,
   typeLabel,
@@ -73,8 +86,21 @@ export function Tile({
   const metaBadge = getTileMetaBadge(entry);
   const displayYear = showYear ? getTileYear(entry.releaseYear) : null;
   const effectiveHideImage = hideImage || shouldHideItemArtwork(entry);
-  const normalizedUrl = !effectiveHideImage && entry.type !== 'book' ? normalizePosterUrl(entry.posterUrl) : undefined;
+  const normalizedUrl =
+    !effectiveHideImage && entry.type !== 'book' ? normalizePosterUrl(entry.posterUrl) : undefined;
   const [posterColor, setPosterColor] = useState<string | null>(null);
+  const [holding, setHolding] = useState(false);
+
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const timerRef = useRef<number | null>(null);
+  const startPointRef = useRef<{ x: number; y: number } | null>(null);
+  const longPressFiredRef = useRef(false);
+  const suppressContextUntilRef = useRef(0);
+  const scrollCleanupRef = useRef<(() => void) | null>(null);
+  const onLongPressRef = useRef(onLongPress);
+  onLongPressRef.current = onLongPress;
+  const entryRef = useRef(entry);
+  entryRef.current = entry;
 
   useEffect(() => {
     let active = true;
@@ -92,15 +118,122 @@ export function Tile({
     };
   }, [normalizedUrl]);
 
+  const cancelPendingPress = useCallback(() => {
+    if (timerRef.current !== null) {
+      window.clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+    if (scrollCleanupRef.current) {
+      scrollCleanupRef.current();
+      scrollCleanupRef.current = null;
+    }
+    startPointRef.current = null;
+    setHolding(false);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      cancelPendingPress();
+    };
+  }, [cancelPendingPress]);
+
+  const handlePointerDown = (event: PointerEvent<HTMLButtonElement>) => {
+    longPressFiredRef.current = false;
+    if (!onLongPressRef.current) return;
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    if (isPullSearchAnimating(buttonRef.current)) return;
+
+    cancelPendingPress();
+    startPointRef.current = { x: event.clientX, y: event.clientY };
+    setHolding(true);
+
+    const onScrollCancel = () => {
+      cancelPendingPress();
+    };
+    window.addEventListener('scroll', onScrollCancel, { capture: true, passive: true });
+    scrollCleanupRef.current = () => {
+      window.removeEventListener('scroll', onScrollCancel, { capture: true });
+    };
+
+    timerRef.current = window.setTimeout(() => {
+      timerRef.current = null;
+      if (scrollCleanupRef.current) {
+        scrollCleanupRef.current();
+        scrollCleanupRef.current = null;
+      }
+      startPointRef.current = null;
+      setHolding(false);
+
+      if (!onLongPressRef.current || isPullSearchAnimating(buttonRef.current)) return;
+
+      longPressFiredRef.current = true;
+      suppressContextUntilRef.current = performance.now() + 700;
+      triggerLightHaptic();
+      onLongPressRef.current(entryRef.current);
+    }, CONFIG.LONG_PRESS_MS);
+  };
+
+  const handlePointerMove = (event: PointerEvent<HTMLButtonElement>) => {
+    const start = startPointRef.current;
+    if (!start) return;
+    const distance = Math.hypot(event.clientX - start.x, event.clientY - start.y);
+    if (distance > LONG_PRESS_MOVE_TOLERANCE_PX) {
+      cancelPendingPress();
+    }
+  };
+
+  const handlePointerEnd = () => {
+    cancelPendingPress();
+  };
+
+  const handleContextMenu = (event: MouseEvent<HTMLButtonElement>) => {
+    event.preventDefault();
+    if (!onLongPressRef.current) return;
+    if (performance.now() < suppressContextUntilRef.current) return;
+    if (isPullSearchAnimating(buttonRef.current)) return;
+
+    cancelPendingPress();
+    longPressFiredRef.current = true;
+    triggerLightHaptic();
+    onLongPressRef.current(entryRef.current);
+  };
+
+  const handleClick = (event: MouseEvent<HTMLButtonElement>) => {
+    if (longPressFiredRef.current) {
+      longPressFiredRef.current = false;
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
+    onSelect(entry);
+  };
+
   const palette = getPlaceholderPalette(entry.title);
   const shadowColor = posterColor ?? (isDark ? palette.darkBg : palette.lightBg);
   const cardShadow = buildPosterShadow(shadowColor, isDark);
 
+  const motionStateClass = menuOpen
+    ? 'relative z-20 -translate-y-0.5 scale-[1.01] ring-2 ring-accent ring-offset-2 ring-offset-canvas dark:ring-accent-dark dark:ring-offset-canvas-dark'
+    : holding
+      ? 'scale-[0.97]'
+      : 'active:scale-[0.97]';
+
   return (
     <button
+      ref={buttonRef}
       type="button"
-      onClick={() => onSelect(entry)}
-      className="group flex min-w-0 w-full flex-col gap-2 text-left transition-transform duration-150 active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent dark:focus-visible:outline-accent-dark rounded-2xl"
+      onClick={handleClick}
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={handlePointerEnd}
+      onPointerCancel={handlePointerEnd}
+      onTouchCancel={handlePointerEnd}
+      onContextMenu={handleContextMenu}
+      style={{
+        WebkitTouchCallout: 'none',
+        WebkitUserSelect: 'none',
+      }}
+      className={`group flex min-w-0 w-full select-none flex-col gap-2 rounded-2xl text-left transition-[transform,box-shadow] duration-150 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent dark:focus-visible:outline-accent-dark ${motionStateClass}`}
     >
       <div
         className="relative w-full overflow-hidden rounded-[18px] transition-shadow duration-300"

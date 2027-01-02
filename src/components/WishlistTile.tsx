@@ -220,7 +220,10 @@ export function WishlistTile({
   const currentTranslateX = getRestOffset(openAction);
 
   return (
-    <div className="relative overflow-hidden rounded-[18px] shadow-[0_2px_10px_rgba(31,29,26,0.06)] dark:shadow-[0_2px_12px_rgba(0,0,0,0.38)]">
+    <div
+      data-no-tab-swipe="true"
+      className="relative overflow-hidden rounded-[18px] shadow-[0_2px_10px_rgba(31,29,26,0.06)] dark:shadow-[0_2px_12px_rgba(0,0,0,0.38)]"
+    >
       {/* Swipe-right revealed Record it action */}
       <div
         ref={recordBgRef}

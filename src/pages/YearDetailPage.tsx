@@ -17,6 +17,8 @@ interface YearDetailPageProps {
   imageVisibility: ImageVisibilitySettings;
   onBack: () => void;
   onSelectEntry: (entry: Entry) => void;
+  onLongPressEntry?: (entry: Entry) => void;
+  activeMenuEntryId?: string | null;
 }
 
 export function YearDetailPage({
@@ -29,6 +31,8 @@ export function YearDetailPage({
   imageVisibility,
   onBack,
   onSelectEntry,
+  onLongPressEntry,
+  activeMenuEntryId = null,
 }: YearDetailPageProps) {
   const sorted = sortEntries(entries, sortOption);
   const { scrolled, onScroll } = useScrollShadow();
@@ -82,6 +86,8 @@ export function YearDetailPage({
                     entry={entry}
                     isDark={isDark}
                     onSelect={onSelectEntry}
+                    onLongPress={onLongPressEntry}
+                    menuOpen={activeMenuEntryId === entry.id}
                     hideImage={!imageVisibility[entry.type]}
                   />
                 ))}
