@@ -37,11 +37,11 @@ jobs:
 
       - name: Check build keys
         run: |
-    [ -n "$VITE_OMDB_API_KEY" ] && echo "OMDb key is set" || echo "::warning::OMDb key is EMPTY"
-    [ -n "$VITE_WEB3FORMS_KEY" ] && echo "Web3Forms key is set" || echo "::warning::Web3Forms key is EMPTY"
+          [ -n "$VITE_OMDB_API_KEY" ] && echo "OMDb key is set" || echo "::warning::OMDb key is EMPTY"
+          [ -n "$VITE_WEB3FORMS_KEY" ] && echo "Web3Forms key is set" || echo "::warning::Web3Forms key is EMPTY"
         env:
-    VITE_OMDB_API_KEY: ${{ secrets.VITE_OMDB_API_KEY }}
-    VITE_WEB3FORMS_KEY: ${{ secrets.VITE_WEB3FORMS_KEY }}
+          VITE_OMDB_API_KEY: ${{ secrets.VITE_OMDB_API_KEY }}
+          VITE_WEB3FORMS_KEY: ${{ secrets.VITE_WEB3FORMS_KEY }}
 
       - name: Add Android platform if missing
         run: "[ -d android ] || npx cap add android"
