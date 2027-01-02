@@ -143,16 +143,8 @@ function StarIcon({
   );
 }
 
-function CardBrandLogo({ size, color }: { size: number; color: string }) {
-  const height = Math.round((size * 572) / 876);
-  return (
-    <BrandIcon
-      width={size}
-      height={height}
-      className=""
-      style={{ display: 'block', flexShrink: 0, color }}
-    />
-  );
+function CardBrandLogo({ size }: { size: number }) {
+  return <BrandIcon size={size} className="" />;
 }
 
 /**
@@ -471,7 +463,7 @@ export const ShareCard = forwardRef<HTMLDivElement, ShareCardProps>(function Sha
               gap: `${px(20, 6)}px`,
             }}
           >
-            <CardBrandLogo size={Math.round(logoSize * 1.15)} color={colors.muted} />
+            <CardBrandLogo size={logoSize} />
             <span
               style={{
                 fontFamily: '"Fraunces", Georgia, "Times New Roman", serif',

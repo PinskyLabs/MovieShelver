@@ -54,6 +54,26 @@
     --row-pressed-bg: rgba(0, 0, 0, 0.06);
     --row-danger-hover-bg: rgba(166, 61, 52, 0.07);
     --row-danger-pressed-bg: rgba(166, 61, 52, 0.12);
+
+    /* Bottom bar tab color tokens (Light theme — kept in sync with src/config.ts) */
+    --tab-wishlist: #d6457f;
+    --tab-wishlist-soft: rgba(214, 69, 127, 0.55);
+    --tab-wishlist-soft: color-mix(in srgb, var(--tab-wishlist) 55%, transparent);
+    --tab-wishlist-bg: rgba(214, 69, 127, 0.15);
+    --tab-wishlist-bg: color-mix(in srgb, var(--tab-wishlist) 15%, transparent);
+    --tab-wishlist-badge-bg: #d6457f;
+
+    --tab-timeline: #c27a12;
+    --tab-timeline-soft: rgba(194, 122, 18, 0.55);
+    --tab-timeline-soft: color-mix(in srgb, var(--tab-timeline) 55%, transparent);
+    --tab-timeline-bg: rgba(194, 122, 18, 0.15);
+    --tab-timeline-bg: color-mix(in srgb, var(--tab-timeline) 15%, transparent);
+
+    --tab-current: var(--color-accent);
+    --tab-current-soft: rgba(58, 102, 96, 0.55);
+    --tab-current-soft: color-mix(in srgb, var(--tab-current) 55%, transparent);
+    --tab-current-bg: rgba(58, 102, 96, 0.15);
+    --tab-current-bg: color-mix(in srgb, var(--tab-current) 15%, transparent);
   }
 
   html {
@@ -107,6 +127,26 @@
     --row-danger-hover-bg: color-mix(in srgb, var(--dark-surface-base) 88%, #e68a82);
     --row-danger-pressed-bg: #372522;
     --row-danger-pressed-bg: color-mix(in srgb, var(--dark-surface-base) 82%, #e68a82);
+
+    /* Bottom bar tab color tokens (Dark theme — kept in sync with src/config.ts) */
+    --tab-wishlist: #f06ba0;
+    --tab-wishlist-soft: rgba(240, 107, 160, 0.55);
+    --tab-wishlist-soft: color-mix(in srgb, var(--tab-wishlist) 55%, transparent);
+    --tab-wishlist-bg: rgba(240, 107, 160, 0.15);
+    --tab-wishlist-bg: color-mix(in srgb, var(--tab-wishlist) 15%, transparent);
+    --tab-wishlist-badge-bg: #d6457f;
+
+    --tab-timeline: #f0b24a;
+    --tab-timeline-soft: rgba(240, 178, 74, 0.55);
+    --tab-timeline-soft: color-mix(in srgb, var(--tab-timeline) 55%, transparent);
+    --tab-timeline-bg: rgba(240, 178, 74, 0.15);
+    --tab-timeline-bg: color-mix(in srgb, var(--tab-timeline) 15%, transparent);
+
+    --tab-current: var(--color-accent-dark);
+    --tab-current-soft: rgba(111, 168, 160, 0.55);
+    --tab-current-soft: color-mix(in srgb, var(--tab-current) 55%, transparent);
+    --tab-current-bg: rgba(111, 168, 160, 0.15);
+    --tab-current-bg: color-mix(in srgb, var(--tab-current) 15%, transparent);
 
     background-color: #0B0A09;
     color: var(--color-ink-dark);

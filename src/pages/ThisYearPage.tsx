@@ -126,7 +126,7 @@ export function ThisYearPage({
             {/* Single-row top bar: Brand + MovieShelver + smaller muted year | Settings gear */}
             <header className="flex items-center justify-between gap-2 pb-3.5">
               <div className="flex min-w-0 items-center gap-2">
-                <BrandIcon className="h-[22px] w-auto shrink-0 text-ink dark:text-ink-dark" />
+                <BrandIcon className="h-7 w-7 shrink-0" />
                 <h1 className="font-display truncate text-[24px] font-semibold leading-tight tracking-tight text-ink dark:text-ink-dark">
                   {CONFIG.APP_NAME}
                 </h1>
