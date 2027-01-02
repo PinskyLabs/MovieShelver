@@ -25,8 +25,8 @@ export default defineConfig(() => {
           short_name: 'MovieShelver',
           description:
             'A calm, local-first personal log of every movie, TV series, and book you have watched or read, organized by year.',
-          theme_color: '#F7F5F0',
-          background_color: '#F7F5F0',
+          theme_color: '#000000',
+          background_color: '#000000',
           display: 'standalone',
           orientation: 'portrait',
           start_url: '/',

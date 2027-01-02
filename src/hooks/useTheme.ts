@@ -30,7 +30,7 @@ function applyThemeToDOM(isDark: boolean): void {
 
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) {
-    meta.setAttribute('content', isDark ? CONFIG.BACKGROUND_DARK : CONFIG.BACKGROUND_LIGHT);
+    meta.setAttribute('content', '#000000');
   }
 
   if (Capacitor.isNativePlatform()) {

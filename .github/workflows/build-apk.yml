@@ -50,7 +50,6 @@ jobs:
           grep -n "android.permission.INTERNET" "$MANIFEST"
 
       - name: Generate Android icons and splash screen
-        continue-on-error: true
         run: npx capacitor-assets generate --android
 
       - name: Make Gradle wrapper executable

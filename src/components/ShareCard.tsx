@@ -4,6 +4,7 @@ import { getPlaceholderPalette } from '../utils/color';
 import { formatLongDate } from '../utils/date';
 import { formatRuntime, formatSeasonRanges, formatYearDisplay } from '../utils/format';
 import { getTypeLabel } from '../utils/summary';
+import { BrandIcon } from './BrandIcon';
 
 export type ShareCardStyle = 'light' | 'dark';
 
@@ -142,40 +143,15 @@ function StarIcon({
   );
 }
 
-function CardBrandLogo({ size, isDark }: { size: number; isDark: boolean }) {
-  const tileBg = isDark ? '#26231F' : '#EDE9E0';
-  const bookTeal = isDark ? '#6FA8A0' : '#3A6660';
-  const mainInk = isDark ? '#E8E4DC' : '#26231F';
-  const sprocket = isDark ? '#1E1C19' : '#F7F5F0';
-  const leanBook = isDark ? '#A8967A' : '#B6A58A';
-
+function CardBrandLogo({ size, color }: { size: number; color: string }) {
+  const height = Math.round((size * 572) / 876);
   return (
-    <svg
-      xmlns="http://www.w3.org/2000/svg"
-      viewBox="0 0 64 64"
+    <BrandIcon
       width={size}
-      height={size}
-      style={{ display: 'block', flexShrink: 0 }}
-      aria-hidden="true"
-    >
-      <rect width="64" height="64" rx="15" fill={tileBg} />
-      <g transform="translate(0, 1)">
-        <rect x="16.5" y="18.5" width="8.5" height="25" rx="2" fill={bookTeal} />
-        <rect x="27" y="14.5" width="9" height="29" rx="2" fill={mainInk} />
-        <rect x="28.8" y="18" width="1.6" height="2.2" rx="0.5" fill={sprocket} opacity="0.65" />
-        <rect x="28.8" y="22.8" width="1.6" height="2.2" rx="0.5" fill={sprocket} opacity="0.65" />
-        <rect x="28.8" y="27.6" width="1.6" height="2.2" rx="0.5" fill={sprocket} opacity="0.65" />
-        <rect x="28.8" y="32.4" width="1.6" height="2.2" rx="0.5" fill={sprocket} opacity="0.65" />
-        <rect x="32.6" y="18" width="1.6" height="2.2" rx="0.5" fill={sprocket} opacity="0.65" />
-        <rect x="32.6" y="22.8" width="1.6" height="2.2" rx="0.5" fill={sprocket} opacity="0.65" />
-        <rect x="32.6" y="27.6" width="1.6" height="2.2" rx="0.5" fill={sprocket} opacity="0.65" />
-        <rect x="32.6" y="32.4" width="1.6" height="2.2" rx="0.5" fill={sprocket} opacity="0.65" />
-        <g transform="rotate(6 42 43.5)">
-          <rect x="38" y="21.5" width="8.2" height="22" rx="2" fill={leanBook} />
-        </g>
-        <rect x="12" y="44.8" width="40" height="3.2" rx="1.6" fill={mainInk} />
-      </g>
-    </svg>
+      height={height}
+      className=""
+      style={{ display: 'block', flexShrink: 0, color }}
+    />
   );
 }
 
@@ -495,7 +471,7 @@ export const ShareCard = forwardRef<HTMLDivElement, ShareCardProps>(function Sha
               gap: `${px(20, 6)}px`,
             }}
           >
-            <CardBrandLogo size={logoSize} isDark={isDark} />
+            <CardBrandLogo size={Math.round(logoSize * 1.15)} color={colors.muted} />
             <span
               style={{
                 fontFamily: '"Fraunces", Georgia, "Times New Roman", serif',

@@ -698,30 +698,6 @@ export function SettingsPage({
           </div>
         </section>
 
-        {/* About */}
-        <section className="flex flex-col gap-2.5">
-          <h2 className="px-1 text-[13px] font-bold text-ink-muted dark:text-ink-muted-dark">
-            About
-          </h2>
-
-          <div className="flex flex-col gap-3 rounded-[20px] bg-surface p-4 text-[13px] leading-[1.55] text-ink-muted shadow-[0_1px_4px_rgba(31,29,26,0.04)] dark:bg-surface-dark dark:text-ink-muted-dark">
-            <div className="flex items-center justify-between text-[14px]">
-              <span className="font-semibold text-ink dark:text-ink-dark">{CONFIG.APP_NAME}</span>
-              <span className="tabular-nums">Version {CONFIG.APP_VERSION}</span>
-            </div>
-
-            <p>
-              Everything is stored locally on your device in IndexedDB. Export a backup anytime
-              before switching devices or reinstalling.
-            </p>
-
-            <div className="flex flex-col gap-2 border-t border-hairline pt-3 dark:border-hairline-dark">
-              <p>Movie and TV series metadata and posters are provided by the OMDb API.</p>
-              <p>Book metadata and cover images are provided by Open Library.</p>
-            </div>
-          </div>
-        </section>
-
         {/* Feedback */}
         <section className="flex flex-col gap-2.5">
           <h2 className="px-1 text-[13px] font-bold text-ink-muted dark:text-ink-muted-dark">
@@ -772,6 +748,30 @@ export function SettingsPage({
                 aria-hidden="true"
               />
             </button>
+          </div>
+        </section>
+
+        {/* About */}
+        <section className="flex flex-col gap-2.5">
+          <h2 className="px-1 text-[13px] font-bold text-ink-muted dark:text-ink-muted-dark">
+            About
+          </h2>
+
+          <div className="flex flex-col gap-3 rounded-[20px] bg-surface p-4 text-[13px] leading-[1.55] text-ink-muted shadow-[0_1px_4px_rgba(31,29,26,0.04)] dark:bg-surface-dark dark:text-ink-muted-dark">
+            <div className="flex items-center justify-between text-[14px]">
+              <span className="font-semibold text-ink dark:text-ink-dark">{CONFIG.APP_NAME}</span>
+              <span className="tabular-nums">Version {CONFIG.APP_VERSION}</span>
+            </div>
+
+            <p>
+              Everything is stored locally on your device in IndexedDB. Export a backup anytime
+              before switching devices or reinstalling.
+            </p>
+
+            <div className="flex flex-col gap-2 border-t border-hairline pt-3 dark:border-hairline-dark">
+              <p>Movie and TV series metadata and posters are provided by the OMDb API.</p>
+              <p>Book metadata and cover images are provided by Open Library.</p>
+            </div>
           </div>
         </section>
       </div>
